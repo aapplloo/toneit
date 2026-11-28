@@ -3189,7 +3189,9 @@ var PdfTab = (function () {
       D.notn.heads.forEach(function (h) { var bb2 = null; nbs.forEach(function (b) { if (!bb2 || Math.abs(b.x - h.xc) < Math.abs(bb2.x - h.xc)) bb2 = b; }); if (bb2 && Math.abs(bb2.x - h.xc) < sp * 1.2) { bb2.myHeads.push(h); h.beat = bb2; } });
       D.notn.dots.forEach(function (t) {
         var hb = null; D.notn.heads.forEach(function (h) { if (h.beat && h.x1 - 0.5 < t.x0 && t.x0 - h.x1 < D.notn.nsp * 1.6 && Math.abs(t.y - h.y) < D.notn.nsp * 0.9 && (!hb || h.x1 > hb.x1)) hb = h; });
-        if (hb) hb.beat.myDots.push(t);
+        // (a rest standing between the heads and the dot owns that dot)
+        var restLeft = (D.nrest || []).some(function (g) { return REST[g.c] && g.x1 <= t.x0 + 0.5 && hb && g.x0 >= hb.x1 - 1 && Math.abs(g.y - t.y) < D.notn.nsp * 2.5; });
+        if (hb && !(restLeft && !OFF.pdfrestdot)) hb.beat.myDots.push(t);
       });
     }
     // hollow noteheads in a notation staff above: each belongs to the nearest note beat of the tab
@@ -5264,9 +5266,19 @@ var LocalTab = (function () {
           var a6 = x6; while (x6 + 1 <= X1 && (prof2[x6 + 1] || prof2[x6 + 2])) x6++;
           var cx6 = (a6 + x6) / 2, w6 = x6 - a6 + 1;
           if (w6 < nS * 0.4 || w6 > nS * 1.6) continue;
-          if (notes.some(function (n) { return Math.abs(n.x - cx6) < sp * 0.9; }) || mg.some(function (r) { return Math.abs(r.x - cx6) < sp * 0.6; })) continue;
+          if (notes.some(function (n) { return Math.abs(n.x - cx6) < sp * (OFF.notrest09 ? 0.9 : 0.6); }) || mg.some(function (r) { return Math.abs(r.x - cx6) < sp * 0.6; })) continue;
           var qa6 = 1e9, qb6 = -1, pa6 = 1e9, pb6 = -1;
           for (var xx6 = a6 - 2; xx6 <= x6 + 2; xx6++) for (var yy6 = Math.round(nT - nS * 0.5); yy6 <= Math.round(nT + nS * 4.5); yy6++) if (nclean(xx6, yy6)) { if (yy6 < qa6) qa6 = yy6; if (yy6 > qb6) qb6 = yy6; if (xx6 < pa6) pa6 = xx6; if (xx6 > pb6) pb6 = xx6; }
+          // a half / whole rest: a small solid block on a line (half sits on it, whole hangs from it)
+          if (!OFF.notblock && qb6 - qa6 >= nS * 0.3 && qb6 - qa6 <= nS * 0.75 && pb6 - pa6 >= nS * 0.7 && pb6 - pa6 <= nS * 1.7) {
+            var fillN6 = 0, fillT6 = 0; for (var xf = pa6; xf <= pb6; xf++) for (var yf = qa6; yf <= qb6; yf++) { fillT6++; if (dark(xf, yf)) fillN6++; }
+            if (fillN6 >= fillT6 * 0.85) {
+              var dTop = 1e9, dBot = 1e9; for (var lq = 0; lq < 5; lq++) { var ly6 = nT + lq * nS; dTop = Math.min(dTop, Math.abs(qa6 - ly6)); dBot = Math.min(dBot, Math.abs(qb6 - ly6)); }
+              mg.push({ x: cx6, h: (qb6 - qa6) / sp, a: a6, b: x6, units: dBot < dTop ? 8 : 16, nota: true, block: true });
+              if (opt.dbgRests) opt.dbgRests.push(['notblock', Math.round(cx6), dBot < dTop ? 8 : 16]);
+              continue;
+            }
+          }
           if (qb6 - qa6 < nS * 0.8) continue;
           var c7r = classify(vec(function (gx, gy) { return nclean(pa6 + gx, qa6 + gy); }, pb6 - pa6 + 1, qb6 - qa6 + 1), TPL_R);
           if (opt.dbgRests) opt.dbgRests.push(['nota', Math.round(cx6), c7r.s, +c7r.score.toFixed(2)]);
@@ -5625,6 +5637,8 @@ var LocalTab = (function () {
             // (two or three beams close together can blur into one thick band: count them by its thickness)
             var h = r[1] - r[0] + 1, mx = OFF.notnmergeon ? 2.4 : 0.8; if (h < NS * 0.28 || h > NS * mx) return;
             var yc = Math.round((r[0] + r[1]) / 2), ext = 0; for (var xe = cx2; Math.abs(xe - best.x) <= NS * 1.5 && dark(xe, yc); xe += side) ext++;
+            // (a neighbour's stub beam can end just short of this stem: count only bands joined to the stem)
+            if (!OFF.notnjoin) { var joined = true; for (var xj = Math.min(best.x, cx2); xj <= Math.max(best.x, cx2); xj++) if (!dark(xj, yc) && !dark(xj, yc - 1) && !dark(xj, yc + 1)) { joined = false; break; } if (!joined) return; }
             if (!OFF.notnwideon || ext >= NS * 0.45) n += OFF.notnmergeon ? Math.max(1, Math.round((h + NS * 0.25) / (NS * 0.75))) : 1;
           });
           else {
@@ -5649,6 +5663,8 @@ var LocalTab = (function () {
       if (!OFF.notnfar) nb = Math.abs(best.y0 - hyc) > Math.abs(best.y1 - hyc) ? nTop : nBot;
       // engraving rule: a stem right of its head goes up (beams on top), left of it goes down (beams below)
       if (!OFF.notnside && Math.abs(best.x - bx) >= NS * 0.15) nb = best.x > bx ? nTop : nBot;
+      // (no filled head anywhere at the beat, a plain stem: the head is hollow even if its hole did not show)
+      if (!hollow && !filled && !nb && !OFF.notnunfilled) hollow = true;
       var d = nb ? 0.5 / Math.pow(2, nb - 1) : hollow ? 2 : 1;
       // a dot right of the head, between the lines (or on one)
       // a dot: a small round blob right of the heads, at their height
@@ -5672,7 +5688,7 @@ var LocalTab = (function () {
         });
       }
       if (opt.dbgNotn) opt.dbgNotn.push({ bx: Math.round(bx), stem: [best.x, best.y0, best.y1], nTop: nTop, nBot: nBot, hollow: hollow, filled: filled, dot: dot, d: d, hy: [hy0, hy1] });
-      return { d: d * (dot ? 1.5 : 1) };
+      return { d: d * (dot ? 1.5 : 1), stem: best, up: best.x > bx, nbLocal: nb, hollow: hollow, dot: dot, base: d, NS: NS };
     }
     function barOut(bar, len) {
       if (!bar.beats.length) { if (opt.dbgNotn) opt.dbgNotn.push({ bar: Math.round(bar.L), qn: [len], empty: true }); return { ts: bar.ts, beats: [{ q: len, r: 1 }], empty: true }; }
@@ -5680,7 +5696,30 @@ var LocalTab = (function () {
       // no rhythm in the tab but a notation staff above: read the lengths there; use them only if the bar adds up
       if (opt.dbgNotn && !(!staffStems && st.notTop != null && !OFF.notnimg)) opt.dbgNotn.push({ bar: Math.round(bar.L), qn: null, skip: [staffStems, st.notTop != null, stemLens.length, stemLensUp.length] });
       if (!staffStems && st.notTop != null && !OFF.notnimg) {
-        var qn = bar.beats.map(function (b) { if (b.rest) return b.ru ? b.ru / 4 : null; var r = notnImg(b.x); return r ? r.d : null; });
+        var infos = bar.beats.map(function (b) { return b.rest ? null : notnImg(b.x); });
+        // beams counted midway between two neighbouring stems (away from heads, accidentals and stubs)
+        if (OFF.notnmidon) {
+          var segN = [];
+          for (var j8 = 0; j8 < infos.length - 1; j8++) {
+            var A = infos[j8], Bn = infos[j8 + 1]; segN[j8] = 0;
+            if (!A || !Bn || !A.stem || !Bn.stem || A.up !== Bn.up || A.hollow || Bn.hollow) continue;
+            var nsM = A.NS, xm = Math.round((A.stem.x + Bn.stem.x) / 2), fa = A.up ? A.stem.y0 : A.stem.y1, fb = Bn.up ? Bn.stem.y0 : Bn.stem.y1, ym = (fa + fb) / 2;
+            if (Math.abs(Bn.stem.x - A.stem.x) < nsM * 0.8) continue;
+            var ya8 = A.up ? ym - nsM * 0.5 : ym - nsM * 2.4, yb8 = A.up ? ym + nsM * 2.4 : ym + nsM * 0.5, cnt = 0;
+            var rr8 = vruns(xm, ya8, yb8);
+            rr8.forEach(function (r) { var h = r[1] - r[0] + 1; if (h >= nsM * 0.28 && h <= nsM * 0.8) cnt++; });
+            segN[j8] = cnt;
+            if (opt.dbgNotn) opt.dbgNotn.push({ segDbg: [xm, Math.round(fa), Math.round(fb), Math.round(ya8), Math.round(yb8), rr8.map(function (r) { return [r[0], r[1] - r[0] + 1]; })] });
+          }
+          infos.forEach(function (I, j) {
+            if (!I || !I.stem || I.hollow) return;
+            var m = Math.max(j > 0 ? segN[j - 1] || 0 : 0, segN[j] || 0);
+            if (OFF.notnmidmax) m = Math.max(m, I.nbLocal);
+            if (m > 0) I.d = 0.5 / Math.pow(2, m - 1) * (I.dot ? 1.5 : 1);
+          });
+          if (opt.dbgNotn) opt.dbgNotn.push({ segN: segN });
+        }
+        var qn = bar.beats.map(function (b, j) { if (b.rest) return b.ru ? b.ru / 4 : null; var r = infos[j]; return r ? r.d : null; });
         var sn = qn.reduce(function (a2, v) { return a2 + (v || 0); }, 0);
         if (opt.dbgNotn) opt.dbgNotn.push({ bar: Math.round(bar.L), qn: qn, len: len });
         if (qn.every(function (v) { return v; }) && Math.abs(sn - len) < 0.01) {
