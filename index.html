@@ -5256,7 +5256,23 @@ var LocalTab = (function () {
           if (qb6 - qa6 < nS * 0.8) continue;
           var c7r = classify(vec(function (gx, gy) { return nclean(pa6 + gx, qa6 + gy); }, pb6 - pa6 + 1, qb6 - qa6 + 1), TPL_R);
           if (opt.dbgRests) opt.dbgRests.push(['nota', Math.round(cx6), c7r.s, +c7r.score.toFixed(2)]);
-          if (c7r.score >= 0.7) mg.push({ x: cx6, h: (qb6 - qa6) / sp, a: a6, b: x6, units: +c7r.s, nota: true });
+          if (c7r.score >= 0.7) {
+            var u6 = +c7r.s;
+            // a dot after the rest (dotted rest)
+            if (!OFF.notrestdot) {
+              var dotR = false;
+              for (var dx6 = pb6 + 2; dx6 <= pb6 + Math.round(nS * 1.0) && !dotR; dx6++) for (var dy6 = Math.round(nT); dy6 <= Math.round(nT + nS * 4) && !dotR; dy6++) {
+                if (!nclean(dx6, dy6)) continue;
+                var st6 = [[dx6, dy6]], seen6 = {}, bx0 = dx6, bx1 = dx6, by0 = dy6, by1 = dy6, big6 = false; seen6[dx6 + ',' + dy6] = 1;
+                while (st6.length && !big6) { var p6 = st6.pop(); bx0 = Math.min(bx0, p6[0]); bx1 = Math.max(bx1, p6[0]); by0 = Math.min(by0, p6[1]); by1 = Math.max(by1, p6[1]); if (bx1 - bx0 > nS * 0.6 || by1 - by0 > nS * 0.6) big6 = true;
+                  [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d9) { var qx = p6[0] + d9[0], qy = p6[1] + d9[1], k9 = qx + ',' + qy; if (!seen6[k9] && nclean(qx, qy)) { seen6[k9] = 1; st6.push([qx, qy]); } }); }
+                if (!big6 && bx1 - bx0 + 1 >= Math.max(2, nS * 0.2) && by1 - by0 + 1 >= Math.max(2, nS * 0.2)) dotR = true;
+                else { dx6 = Math.max(dx6, bx1); break; }
+              }
+              if (dotR) u6 *= 1.5;
+            }
+            mg.push({ x: cx6, h: (qb6 - qa6) / sp, a: a6, b: x6, units: u6, nota: true });
+          }
         }
         mg.sort(function (p2, q2) { return p2.x - q2.x; });
       }
@@ -5432,7 +5448,8 @@ var LocalTab = (function () {
         if (b && Math.abs(n.x - b.x) <= sp * 0.45 && !b.n.some(function (m) { return m.s === n.s; })) { b.n.push(n); b.x = (b.x * (b.n.length - 1) + n.x) / b.n.length; }
         else beats.push({ x: n.x, n: [n] });
       });
-      beats.forEach(function (b) { b.stem = stemAt(b.x) || (OFF.up ? null : stemUpAt(b)); if (b.stem) (b.stem.up ? stemLensUp : stemLens).push(effLen(b.stem)); });
+      // (with a notation staff right above, a stroke rising from a number is that staff's stem, not tab rhythm)
+      beats.forEach(function (b) { b.stem = stemAt(b.x) || (OFF.up || (st.notTop != null && !OFF.notup) ? null : stemUpAt(b)); if (b.stem) (b.stem.up ? stemLensUp : stemLens).push(effLen(b.stem)); });
       if (!restG) restG = findRests();
       var inRests = restG.filter(function (r) { return r.x > L0 + sp * 0.5 && r.x < R0 - sp * 0.3; });
       // a bar holding only one wide slanted sign in its middle, no numbers: the measure-repeat sign (%)
@@ -5564,16 +5581,22 @@ var LocalTab = (function () {
       if (!hollow && !OFF.notnhole) {
         var seenH = {}, capX = NS * 0.8, capY = NS * 0.75;
         var holeAt = function (sx, sy) {
-          if (dark(sx, sy) || seenH[sx + ',' + sy]) return false;
+          var solid = OFF.notnhole2on ? offHLine : dark; // (a staff line crossing the hole is not a wall)
+          if (solid(sx, sy) || seenH[sx + ',' + sy]) return false;
           var stk2 = [[sx, sy]], a0 = sx, a1 = sx, b0 = sy, b1 = sy, n = 0, open = false; seenH[sx + ',' + sy] = 1;
           while (stk2.length && !open) { var p2 = stk2.pop(); n++; a0 = Math.min(a0, p2[0]); a1 = Math.max(a1, p2[0]); b0 = Math.min(b0, p2[1]); b1 = Math.max(b1, p2[1]); if (a1 - a0 > capX || b1 - b0 > capY) open = true;
-            [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d9) { var qx = p2[0] + d9[0], qy = p2[1] + d9[1], k9 = qx + ',' + qy; if (!seenH[k9] && !dark(qx, qy)) { seenH[k9] = 1; stk2.push([qx, qy]); } }); }
+            [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d9) { var qx = p2[0] + d9[0], qy = p2[1] + d9[1], k9 = qx + ',' + qy; if (!seenH[k9] && !solid(qx, qy)) { seenH[k9] = 1; stk2.push([qx, qy]); } }); }
           // (a head's hole is a fair size; the slivers between a head, the stem and a line are tiny)
           var nearStem = best && a0 <= best.x + 2 && a1 >= best.x - 2, hc2 = (a0 + a1) / 2;
           return !open && !nearStem && n >= Math.max(6, NS * NS * 0.06) && a1 - a0 + 1 >= NS * 0.3 && b1 - b0 + 1 >= Math.max(2, NS * 0.12) && b1 - b0 + 1 <= NS * 0.55 && (OFF.notnhc || Math.abs(hc2 - bx) <= NS * 0.45 || (best && Math.abs(hc2 - bx) <= NS * 1.6 && Math.abs(Math.abs(hc2 - best.x) - NS * 0.6) <= NS * 0.3));
         };
         var cols = best ? [Math.round(best.x - NS * 0.6), Math.round(best.x + NS * 0.6)] : [Math.round(bx)], ys0 = best ? best.y0 - NS * 0.6 : yA, ys1 = best ? best.y1 + NS * 0.6 : yB;
         cols.forEach(function (hc) { for (var cx3 = hc - 1; cx3 <= hc + 1 && !hollow; cx3++) for (var yy3 = Math.round(ys0); yy3 <= Math.round(ys1) && !hollow; yy3++) if (holeAt(cx3, yy3)) hollow = true; });
+      }
+      // the heads' height range from a few columns around the beat (the beat may sit a little off the head's centre)
+      if (hy1 < 0 && !OFF.notnhy) for (var ox2 = -Math.round(NS * 0.3); ox2 <= Math.round(NS * 0.3); ox2 += Math.max(1, Math.round(NS * 0.1))) {
+        var cxh = Math.round(bx + ox2); if (best && Math.abs(cxh - best.x) <= 2) continue;
+        vruns(cxh, yA, yB).forEach(function (r) { var h = r[1] - r[0] + 1; if (h >= NS * 0.6 && h <= NS * 4.5) { filled = true; hy0 = Math.min(hy0, r[0]); hy1 = Math.max(hy1, r[1]); } });
       }
       if (!best) return hollow ? { d: 4, why: 'whole' } : null;
       // beams / flags: bands 0.3–0.8 line-space thick beside the stem, near one of its ends
@@ -5595,6 +5618,8 @@ var LocalTab = (function () {
       var nTop = bands(best.y0, 1), nBot = bands(best.y1, -1), nb = Math.max(nTop, nBot);
       var hyc = hy1 >= 0 ? (hy0 + hy1) / 2 : NT + NS * 2;
       if (!OFF.notnfar) nb = Math.abs(best.y0 - hyc) > Math.abs(best.y1 - hyc) ? nTop : nBot;
+      // engraving rule: a stem right of its head goes up (beams on top), left of it goes down (beams below)
+      if (!OFF.notnside && Math.abs(best.x - bx) >= NS * 0.15) nb = best.x > bx ? nTop : nBot;
       var d = nb ? 0.5 / Math.pow(2, nb - 1) : hollow ? 2 : 1;
       // a dot right of the head, between the lines (or on one)
       // a dot: a small round blob right of the heads, at their height
@@ -5608,15 +5633,23 @@ var LocalTab = (function () {
           while (stk.length && !big) { var pp = stk.pop(); x0b = Math.min(x0b, pp[0]); x1b = Math.max(x1b, pp[0]); y0b = Math.min(y0b, pp[1]); y1b = Math.max(y1b, pp[1]); if (x1b - x0b > NS * 0.65 || y1b - y0b > NS * 0.65) big = true;
             [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d9) { var qx = pp[0] + d9[0], qy = pp[1] + d9[1], k9 = qx + ',' + qy; if (!seen[k9] && offHLine(qx, qy)) { seen[k9] = 1; stk.push([qx, qy]); } }); }
           if (!big && x1b - x0b + 1 >= Math.max(2, NS * 0.22) && y1b - y0b + 1 >= Math.max(2, NS * 0.22) && x0b > bx + NS * 0.55) dot = true;
+          // (a dot touching a flag's tail: judge it by its own row and column through the middle)
+          if (big && OFF.notndot2on && dx > bx + NS * 0.55) {
+            var l3 = dx, r3 = dx; while (l3 > dx - NS && offHLine(l3 - 1, yc)) l3--; while (r3 < dx + NS && offHLine(r3 + 1, yc)) r3++;
+            var xm3 = Math.round((l3 + r3) / 2), u3 = yc, d3 = yc; while (u3 > yc - NS && offHLine(xm3, u3 - 1)) u3--; while (d3 < yc + NS && offHLine(xm3, d3 + 1)) d3++;
+            var rw = r3 - l3 + 1, cw = d3 - u3 + 1;
+            if (rw >= Math.max(2, NS * 0.22) && rw <= NS * 0.55 && cw >= Math.max(2, NS * 0.22) && cw <= NS * 0.55 && Math.abs(rw - cw) <= Math.max(2, NS * 0.2) && l3 > bx + NS * 0.55 && Math.abs(xm3 - best.x) > NS * 0.3) dot = true;
+          }
         });
       }
-      if (opt.dbgNotn) opt.dbgNotn.push({ bx: Math.round(bx), stem: [best.x, best.y0, best.y1], nTop: nTop, nBot: nBot, hollow: hollow, filled: filled, dot: dot, d: d });
+      if (opt.dbgNotn) opt.dbgNotn.push({ bx: Math.round(bx), stem: [best.x, best.y0, best.y1], nTop: nTop, nBot: nBot, hollow: hollow, filled: filled, dot: dot, d: d, hy: [hy0, hy1] });
       return { d: d * (dot ? 1.5 : 1) };
     }
     function barOut(bar, len) {
       if (!bar.beats.length) { if (opt.dbgNotn) opt.dbgNotn.push({ bar: Math.round(bar.L), qn: [len], empty: true }); return { ts: bar.ts, beats: [{ q: len, r: 1 }], empty: true }; }
       if (!(staffStems >= 0)) staffStems = stemLens.length + stemLensUp.length >= 3 ? 1 : 0; // (barOut runs before this declaration line is reached)
       // no rhythm in the tab but a notation staff above: read the lengths there; use them only if the bar adds up
+      if (opt.dbgNotn && !(!staffStems && st.notTop != null && !OFF.notnimg)) opt.dbgNotn.push({ bar: Math.round(bar.L), qn: null, skip: [staffStems, st.notTop != null, stemLens.length, stemLensUp.length] });
       if (!staffStems && st.notTop != null && !OFF.notnimg) {
         var qn = bar.beats.map(function (b) { if (b.rest) return b.ru ? b.ru / 4 : null; var r = notnImg(b.x); return r ? r.d : null; });
         var sn = qn.reduce(function (a2, v) { return a2 + (v || 0); }, 0);
@@ -5786,7 +5819,7 @@ var LocalTab = (function () {
     opt = opt || {};
     var sys = systemsOf(an.gray, an.staves), ts = opt.ts || '4/4', carry = opt.carry || [];
     var systems = sys.map(function (staves) {
-      var tracks = staves.map(function (st, k) { var c = carry[k] || {}; var o2 = { ts: ts, th: opt.th, soft: opt.soft, thrK: opt.thrK, lastChord: c.lastChord, prevBar: c.lastBar }, r = readStaff(an.gray, st, o2);
+      var tracks = staves.map(function (st, k) { var c = carry[k] || {}; var o2 = { ts: ts, th: opt.th, soft: opt.soft, thrK: opt.thrK, lastChord: c.lastChord, prevBar: c.lastBar, dbgNotn: opt.dbgNotn }, r = readStaff(an.gray, st, o2);
         // most stems point up from the numbers: read again tuned for that (stems and beams among and above the lines)
         if (r.nUp >= 4 && r.nUp > r.nDown) { o2.upStyle = true; r = readStaff(an.gray, st, o2); } carry[k] = { lastChord: r.lastChord || c.lastChord, lastBar: r.lastBar || c.lastBar }; return r; });
       // a time signature seen on any staff of the system applies to the next systems too
