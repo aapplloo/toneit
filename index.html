@@ -3032,7 +3032,7 @@ var PdfTab = (function () {
     // the notation staff's own rhythm (heads, stems, beams, flags, dots): used when the tab draws no rhythm
     var notn = null;
     if (!OFF.pdfnotn) {
-      var nHi = top - sp * 1.2, nLo2 = prevSt ? prevSt.bot + sp * 2.6 : nLo, inN = function (y) { return y > nLo2 && y < nHi; }; // (beams can rise well above the notation staff)
+      var nHi = top - sp * (OFF.pdfnhi12 ? 1.2 : 0.7), nLo2 = prevSt ? prevSt.bot + sp * (OFF.pdfnlo26 ? 2.6 : 1.0) : nLo, inN = function (y) { return y > nLo2 && y < nHi; }; // (beams can rise well above the notation staff)
       var heads = pg.text.filter(function (t) { var c = glyphCode(t); return isMusic(t) && inN(t.base) && t.x0 > st.x0 - 2 && t.x0 < st.x1 + 2 && ((c >= 0xE0A2 && c <= 0xE0A4) || (c >= 0xE0A7 && c <= 0xE0AA)); })
         .map(function (t) { var c = glyphCode(t); return { c: c, x0: t.x0, x1: t.x1, xc: (t.x0 + t.x1) / 2, y: t.base, dur: c === 0xE0A2 || c === 0xE0A7 ? 4 : c === 0xE0A3 || c === 0xE0A8 ? 2 : 1 }; });
       if (heads.length) {
@@ -3085,6 +3085,9 @@ var PdfTab = (function () {
       var e = Math.min(Math.abs(sm.x - best.x0), Math.abs(sm.x - best.x1)); if (e < sd) { sd = e; st2 = sm; }
     });
     var grp = st2 ? N.heads.filter(function (h) { return st2.x >= h.x0 - 1.2 && st2.x <= h.x1 + 1.2 && h.y >= st2.y0 - ns * 0.9 && h.y <= st2.y1 + ns * 0.9; }) : N.heads.filter(function (h) { return Math.abs(h.xc - best.xc) < ns * 0.6; });
+    // (two chords can share one stem line — an up-stem and the next chord's down-stem: keep the heads that
+    // belong to this beat rather than a neighbouring one)
+    if (b.myHeads && !OFF2.pdfmyheads) { var mine = grp.filter(function (h) { return b.myHeads.indexOf(h) >= 0; }); if (mine.length) grp = mine; }
     if (!grp.length) grp = [best];
     var d = Math.max.apply(null, grp.map(function (h) { return h.dur; }));
     if (d === 1 && st2) {
@@ -3102,6 +3105,7 @@ var PdfTab = (function () {
     if (typeof window !== 'undefined' && window.__notnDbg) window.__notnDbg.push({ bx: b.x, grp: grp.map(function (h) { return [h.xc, h.y, h.dur]; }), st2: st2 ? [st2.x, st2.y0, st2.y1] : null, d: d, nb: typeof lv !== 'undefined' && lv ? Object.keys(lv) : [] });
     // a dead note's X head looks the same on a quarter and a half: the bar's length decides later
     if (d === 1 && grp.some(function (h) { return h.c === 0xE0AA; })) b.ambig = true;
+    if (b.myDots && !OFF2.pdfmyheads) { if (b.myDots.length) d *= 1.5; return d; }
     var dot = N.dots.some(function (t) { return grp.some(function (h) { return t.x0 > h.x1 - 0.5 && t.x0 - h.x1 < ns * 1.6 && Math.abs(t.y - h.y) < ns * 0.9; }); });
     return d * (dot ? 1.5 : 1);
   }
@@ -3178,6 +3182,16 @@ var PdfTab = (function () {
     });
     beats.sort(function (a, b) { return a.x - b.x; });
     var anyRhythm = D.stems.length > 0 || !!(D.notn && D.notn.heads.length);
+    // notation heads go to the nearest tab beat, and each dot to the nearest heads on its left
+    if (D.notn && !D.stems.length) {
+      var nbs = beats.filter(function (b) { return b.notes.length; });
+      nbs.forEach(function (b) { b.myHeads = []; b.myDots = []; });
+      D.notn.heads.forEach(function (h) { var bb2 = null; nbs.forEach(function (b) { if (!bb2 || Math.abs(b.x - h.xc) < Math.abs(bb2.x - h.xc)) bb2 = b; }); if (bb2 && Math.abs(bb2.x - h.xc) < sp * 1.2) { bb2.myHeads.push(h); h.beat = bb2; } });
+      D.notn.dots.forEach(function (t) {
+        var hb = null; D.notn.heads.forEach(function (h) { if (h.beat && h.x1 - 0.5 < t.x0 && t.x0 - h.x1 < D.notn.nsp * 1.6 && Math.abs(t.y - h.y) < D.notn.nsp * 0.9 && (!hb || h.x1 > hb.x1)) hb = h; });
+        if (hb) hb.beat.myDots.push(t);
+      });
+    }
     // hollow noteheads in a notation staff above: each belongs to the nearest note beat of the tab
     (D.nrest || []).forEach(function (g) {
       if (g.c !== 0xE0A3 && g.c !== 0xE0A2 && g.c !== 0xE0A7 && g.c !== 0xE0A8) return; var gx = (g.x0 + g.x1) / 2, best = null;
@@ -5602,14 +5616,29 @@ var LocalTab = (function () {
       // beams / flags: bands 0.3–0.8 line-space thick beside the stem, near one of its ends
       var bands = function (end, dir) {
         var bestN = 0;
-        [-1, 1].forEach(function (side) {
-          var reach = OFF.notnreach19 ? 1.9 : 2.6, cx2 = Math.round(best.x + side * Math.max(2, NS * 0.35)), ya = dir > 0 ? end - NS * 0.3 : end - NS * reach, yb = dir > 0 ? end + NS * reach : end + NS * 0.3;
-          var n = 0; vruns(cx2, ya, yb).forEach(function (r) {
-            var h = r[1] - r[0] + 1; if (h < NS * 0.28 || h > NS * 0.8) return;
-            // a beam or flag runs on sideways from the stem (not a dot, a ledger line's end or a sharp's stroke)
+        (OFF.notnprobe2on ? [-1, 1, -2, 2] : [-1, 1]).forEach(function (side2) {
+          var side = side2 > 0 ? 1 : -1, off2 = Math.abs(side2) === 2 ? 0.7 : 0.35;
+          var reach = OFF.notnreach19 ? 1.9 : 2.6, cx2 = Math.round(best.x + side * Math.max(2, NS * off2)), ya = dir > 0 ? end - NS * 0.3 : end - NS * reach, yb = dir > 0 ? end + NS * reach : end + NS * 0.3;
+          var n = 0, rr = vruns(cx2, ya, yb);
+          if (opt.dbgNotnX && Math.abs(bx - opt.dbgNotnX) < 3) opt.dbgNotn.push({ side: side, dir: dir, end: end, runs: rr.map(function (r) { return [r[0] - end, r[1] - r[0] + 1]; }), NS: NS });
+          if (!OFF.notnchainon) rr.forEach(function (r) {
+            // (two or three beams close together can blur into one thick band: count them by its thickness)
+            var h = r[1] - r[0] + 1, mx = OFF.notnmergeon ? 2.4 : 0.8; if (h < NS * 0.28 || h > NS * mx) return;
             var yc = Math.round((r[0] + r[1]) / 2), ext = 0; for (var xe = cx2; Math.abs(xe - best.x) <= NS * 1.5 && dark(xe, yc); xe += side) ext++;
-            if (!OFF.notnwideon || ext >= NS * 0.45) n++;
+            if (!OFF.notnwideon || ext >= NS * 0.45) n += OFF.notnmergeon ? Math.max(1, Math.round((h + NS * 0.25) / (NS * 0.75))) : 1;
           });
+          else {
+            // beams stack from the stem's end with small gaps: count from the end and stop at the first wide gap
+            // (an accidental's strokes further along the stem are not beams)
+            if (dir < 0) rr = rr.slice().reverse();
+            var edge = end;
+            for (var ri = 0; ri < rr.length; ri++) {
+              var r = rr[ri], h = r[1] - r[0] + 1, near = dir > 0 ? r[0] - edge : edge - r[1];
+              if (near > NS * (n ? 0.6 : 0.9)) break;
+              if (h < NS * 0.28 || h > NS * 0.8) { if (n) break; continue; }
+              n++; edge = dir > 0 ? r[1] : r[0];
+            }
+          }
           bestN = Math.max(bestN, n);
         });
         return bestN;
