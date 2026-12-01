@@ -5324,7 +5324,11 @@ var LocalTab = (function () {
           var c7r = classify(vec(function (gx, gy) { return nclean(pa6 + gx, qa6 + gy); }, pb6 - pa6 + 1, qb6 - qa6 + 1), TPL_R);
           // (a neighbour's stem or accidental inside the box spoils the match: try the one connected piece alone)
           if (c7r.score < 0.7 && !OFF.notcomp) {
-            var seedY = -1, ccx = Math.round(cx6); for (var ys7 = Math.round(nT + nS * 0.6); ys7 <= Math.round(nT + nS * 3.4) && seedY < 0; ys7++) if (nclean(ccx, ys7)) seedY = ys7;
+            var seedY = -1, ccx = Math.round(cx6), seeds7 = []; for (var ys7 = Math.round(nT + nS * 0.6); ys7 <= Math.round(nT + nS * 3.4); ys7++) if (nclean(ccx, ys7) && !nclean(ccx, ys7 - 1)) seeds7.push(ys7);
+            // (the first piece met from the top can be a neighbour's accidental above the rest: try each piece
+            // the centre column crosses)
+            if (!OFF.notcompmultion) seeds7 = seeds7.slice(0, 1);
+            seeds7.forEach(function (sy7) { seedY = sy7;
             if (seedY >= 0) {
               var comp = {}, stc = [[ccx, seedY]], ca0 = ccx, ca1 = ccx, cb0 = seedY, cb1 = seedY, tooBig = false; comp[ccx + ',' + seedY] = 1;
               while (stc.length && !tooBig) { var pc = stc.pop(); ca0 = Math.min(ca0, pc[0]); ca1 = Math.max(ca1, pc[0]); cb0 = Math.min(cb0, pc[1]); cb1 = Math.max(cb1, pc[1]); if (ca1 - ca0 > nS * 1.7 || cb1 - cb0 > nS * 4) tooBig = true;
@@ -5335,7 +5339,19 @@ var LocalTab = (function () {
                 if (c8r.score > c7r.score) { c7r = c8r; pb6 = ca1; }
               }
             }
+            });
           }
+          // (a neighbour's accidental standing above the staff spoils the box: try it again with the rows above
+          // the staff's second line left out)
+          if (!OFF.restclip && c7r.score < 0.7) [0.5, 0.9, 1.2].forEach(function (kc) {
+            var qa9 = 1e9, qb9 = -1, pa9 = 1e9, pb9 = -1, yc0 = Math.round(nT + nS * kc);
+            for (var xx9 = a6 - 2; xx9 <= x6 + 2; xx9++) for (var yy9 = yc0; yy9 <= Math.round(nT + nS * 4.5); yy9++) if (nclean(xx9, yy9)) { if (yy9 < qa9) qa9 = yy9; if (yy9 > qb9) qb9 = yy9; if (xx9 < pa9) pa9 = xx9; if (xx9 > pb9) pb9 = xx9; }
+            if (qb9 - qa9 >= nS * 0.8) {
+              var c9r = classify(vec(function (gx, gy) { return nclean(pa9 + gx, qa9 + gy); }, pb9 - pa9 + 1, qb9 - qa9 + 1), TPL_R);
+              if (opt.dbgRests) opt.dbgRests.push(['nclip', Math.round(cx6), c9r.s, +c9r.score.toFixed(2)]);
+              if (c9r.score > c7r.score && c9r.score >= (OFF.restclips || 0.82)) { c7r = c9r; pb6 = pb9; qa6 = qa9; qb6 = qb9; }
+            }
+          });
           if (opt.dbgRests) opt.dbgRests.push(['nota', Math.round(cx6), c7r.s, +c7r.score.toFixed(2)]);
           // (a window cut out of a longer run must match a rest closely)
           if (segs6[si6][2] && c7r.score < (OFF.restedges || 0.9)) continue;
@@ -5928,6 +5944,27 @@ var LocalTab = (function () {
           q = q.filter(function (v, j) { if (bar.beats[j].rest && !v) { bar.beats[j].drop = true; return false; } return true; });
           bar.beats = bar.beats.filter(function (b) { return !b.drop; });
           sum = q.reduce(function (a2, v) { return a2 + (v || 0); }, 0);
+        }
+      }
+      // short by a 16th or two: the missing time goes where the notes stand in more room than their lengths
+      // call for (a 16th rest seen only in the notation staff, a dot lost in a beam), when one place clearly does
+      if (!OFF.gapfill && q.every(function (v) { return v; }) && q.length >= 3) {
+        var shortG = Math.round((len - sum) * 4);
+        if (shortG > 0 && shortG <= 3) {
+          var nbg = bar.beats.length, roomG = bar.beats.map(function (b, j) { return (j < nbg - 1 ? bar.beats[j + 1].x : bar.R) - b.x; });
+          var PG = OFF.gapfillp || 0.6, us = []; for (var jg = 0; jg < nbg - 1; jg++) us.push(roomG[jg] / Math.pow(q[jg], PG)); us.sort(function (a2, b2) { return a2 - b2; });
+          var uG = us[us.length >> 1], exG = [];
+          for (jg = 0; jg < nbg - 1; jg++) exG.push([jg, roomG[jg] / (uG * Math.pow(q[jg], PG)) - Math.pow((q[jg] + shortG / 4) / q[jg], PG)]);
+          exG.sort(function (a2, b2) { return Math.abs(a2[1]) - Math.abs(b2[1]); });
+          // (the best place fits the extra time well, and no other place fits nearly as well)
+          if (opt.dbgBeats) bar.gapDbg = exG.slice(0, 3).map(function (e) { return [Math.round(bar.beats[e[0]].x), +e[1].toFixed(2)]; });
+          if (exG.length && Math.abs(exG[0][1]) <= (OFF.gapfillt || 0.25) && (exG.length < 2 || Math.abs(exG[1][1]) - Math.abs(exG[0][1]) >= (OFF.gapfillm || 0.4))) {
+            var jgb = exG[0][0], tStart = 0; for (var k9 = 0; k9 < jgb; k9++) tStart += q[k9];
+            var dotIt = q[jgb] === 0.5 && shortG === 1 && !bar.beats[jgb].rest && Math.abs(tStart - Math.round(tStart)) < 0.01;
+            if (dotIt || OFF.gapfillext) { q[jgb] += shortG / 4; }
+            else { var rbG = { x: (bar.beats[jgb].x + bar.beats[jgb + 1].x) / 2, n: [], rest: true, ru: shortG, gap: true }; bar.beats.splice(jgb + 1, 0, rbG); q.splice(jgb + 1, 0, shortG / 4); }
+            sum = len;
+          }
         }
       }
       // short by a 16th or two with an 8th + 16th pair starting on a beat: that 8th is dotted (its dot sat in a beam)
