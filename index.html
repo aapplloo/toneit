@@ -5608,6 +5608,8 @@ var LocalTab = (function () {
       }
       // (a down-stem's beams can hang below the search window, close over the tab: follow the stem down to its end)
       if (best && !OFF.notnstemext && best.y1 >= Math.round(yB) - 1) { var ylim = st.top - sp * (OFF.notnstemk || 0.45); while (best.y1 + 1 <= ylim && dark(best.x, best.y1 + 1)) best.y1++; }
+      // (and an up-stem's beams high above the staff: follow it up past the window's top)
+      if (best && !OFF.notnstemup && best.y0 <= Math.round(yA) + 1) { var ylim2 = NT - NS * (OFF.notnstemupk || 6.5); while (best.y0 - 1 >= ylim2 && dark(best.x, best.y0 - 1)) best.y0--; }
       // the head(s) at the beat's own column: filled = thick runs, hollow = thin ring parts with a hole between
       var hollow = false, filled = false, hy0 = 1e9, hy1 = -1, bxr;
       // (the head's centre can sit a little off the tab number's centre: look across a few columns)
@@ -5654,7 +5656,7 @@ var LocalTab = (function () {
         (OFF.notnprobe2on ? [-1, 1, -2, 2] : [-1, 1]).forEach(function (side2) {
           var side = side2 > 0 ? 1 : -1, off2 = Math.abs(side2) === 2 ? 0.7 : 0.35;
           var reach = OFF.notnreach19 ? 1.9 : 2.6, cx2 = Math.round(best.x + side * Math.max(2, NS * off2)), ya = dir > 0 ? end - NS * 0.3 : end - NS * reach, yb = dir > 0 ? end + NS * reach : end + NS * 0.3;
-          var n = 0, rr = vruns(cx2, ya, yb);
+          var n = 0, rr = vruns(cx2, ya, yb), acc = [];
           // (a slanted beam can run past the stem's end at the probe column, or the stem is cut at the window's edge:
           // follow a band cut off by the window to its real edge, short of the tab staff)
           if (OFF.notnexton && rr.length) {
@@ -5668,12 +5670,12 @@ var LocalTab = (function () {
             var h = r[1] - r[0] + 1, mx = OFF.notnmergeon ? 2.4 : 0.8;
             // (two beams blurred into one band right at the stem's end: count both)
             var atEnd = dir > 0 ? Math.abs(r[0] - end) <= NS * 0.3 : Math.abs(r[1] - end) <= NS * 0.3;
-            if (!OFF.notnmerge2 && atEnd && h > NS * 0.8 && h <= NS * 1.9) { n += Math.max(2, Math.round((h + NS * 0.25) / (NS * 0.75))); return; }
+            if (!OFF.notnmerge2 && atEnd && h > NS * 0.8 && h <= NS * 1.9) { var km = Math.max(2, Math.round((h + NS * 0.25) / (NS * 0.75))); n += km; acc.push({ k: km, a: r[0] + NS * 0.25, b: r[1] - NS * 0.25 }); return; }
             if (h < NS * 0.28 || h > NS * mx) return;
             var yc = Math.round((r[0] + r[1]) / 2), ext = 0; for (var xe = cx2; Math.abs(xe - best.x) <= NS * 1.5 && dark(xe, yc); xe += side) ext++;
             // (a neighbour's stub beam can end just short of this stem: count only bands joined to the stem)
             if (!OFF.notnjoin) { var joined = true; for (var xj = Math.min(best.x, cx2); xj <= Math.max(best.x, cx2); xj++) if (!dark(xj, yc) && !dark(xj, yc - 1) && !dark(xj, yc + 1)) { joined = false; break; } if (!joined) return; }
-            if (!OFF.notnwideon || ext >= NS * 0.45) n += OFF.notnmergeon ? Math.max(1, Math.round((h + NS * 0.25) / (NS * 0.75))) : 1;
+            if (!OFF.notnwideon || ext >= NS * 0.45) { var k1 = OFF.notnmergeon ? Math.max(1, Math.round((h + NS * 0.25) / (NS * 0.75))) : 1; n += k1; acc.push({ k: k1, a: (r[0] + r[1]) / 2, b: (r[0] + r[1]) / 2 }); }
           });
           else {
             // beams stack from the stem's end with small gaps: count from the end and stop at the first wide gap
@@ -5686,6 +5688,14 @@ var LocalTab = (function () {
               if (h < NS * 0.28 || h > NS * 0.8) { if (n) break; continue; }
               n++; edge = dir > 0 ? r[1] : r[0];
             }
+          }
+          // beams and flags stack from the stem's end about 3/4 of a line space apart: a band much further on than
+          // the one before it (an accidental's bar, a neighbour's head) is not part of the stack
+          if (!OFF.notnstack && acc.length > 1 && !OFF.notnchainon) {
+            acc.sort(function (p1, p2) { return Math.abs((p1.a + p1.b) / 2 - end) - Math.abs((p2.a + p2.b) / 2 - end); });
+            var KS = OFF.notnstackk || 1.05, n2 = acc[0].k;
+            for (var ai = 1; ai < acc.length; ai++) { var pv = acc[ai - 1], cu = acc[ai], gapc = dir > 0 ? Math.min(cu.a, cu.b) - Math.max(pv.a, pv.b) : Math.min(pv.a, pv.b) - Math.max(cu.a, cu.b); if (gapc > NS * KS) break; n2 += cu.k; }
+            n = n2;
           }
           bestN = Math.max(bestN, n);
         });
@@ -5757,6 +5767,27 @@ var LocalTab = (function () {
         }
         var qn = bar.beats.map(function (b, j) { if (b.rest) return b.ru ? b.ru / 4 : null; var r = infos[j]; return r ? r.d : null; });
         var sn = qn.reduce(function (a2, v) { return a2 + (v || 0); }, 0);
+        // the bar is off by one beat's misreading (a beam missed or an extra one, a dot): find the single change
+        // that makes it add up and fits the room the notes stand in best
+        if (!OFF.notnfix && qn.every(function (v) { return v; }) && Math.abs(sn - len) >= 0.01 && qn.length >= 2) {
+          var room = bar.beats.map(function (b, j) { var nx = j < bar.beats.length - 1 ? bar.beats[j + 1].x : bar.R; return Math.max(1, nx - b.x); });
+          var VALID = [0.125, 0.1875, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+          var fit = function (j, v) { var us = []; for (var k = 0; k < qn.length - 1; k++) if (k !== j) us.push(room[k] / Math.pow(qn[k], OFF.notnfixp || 0.6)); us.sort(function (a2, b2) { return a2 - b2; }); var u = us.length ? us[us.length >> 1] : room[0]; return Math.abs(Math.log(room[j] / (u * Math.pow(v, OFF.notnfixp || 0.6)))); };
+          var bestFx = null, nFx = 0;
+          qn.forEach(function (v0, j) {
+            if (bar.beats[j].rest || !infos[j]) return;
+            var dot = infos[j].dot, cs = [v0 * 2, v0 / 2, dot ? v0 / 1.5 : v0 * 1.5];
+            cs.forEach(function (v) {
+              if (!VALID.some(function (w) { return Math.abs(w - v) < 1e-6; }) || Math.abs(sn - v0 + v - len) >= 0.01) return;
+              nFx++;
+              // (the last beat's room runs to the barline: judge it only loosely)
+              var c = j === qn.length - 1 ? 0.5 : fit(j, v) - fit(j, v0);
+              if (!bestFx || c < bestFx.c) bestFx = { j: j, v: v, c: c };
+            });
+          });
+          if (opt.dbgNotn) opt.dbgNotn.push({ fix: bestFx && [Math.round(bar.beats[bestFx.j].x), qn[bestFx.j], bestFx.v, +bestFx.c.toFixed(2)], nFx: nFx });
+          if (bestFx && (OFF.notnfixc == null || bestFx.c < OFF.notnfixc)) { qn[bestFx.j] = bestFx.v; sn = len; }
+        }
         if (opt.dbgNotn) opt.dbgNotn.push({ bar: Math.round(bar.L), qn: qn, len: len });
         if (qn.every(function (v) { return v; }) && Math.abs(sn - len) < 0.01) {
           if (opt.dbgBeats) opt.dbgBeats.push(bar.beats.map(function (b, j) { return [Math.round(b.x), b.rest ? 'r' : b.n.map(function (n) { return n.s + ':' + n.fret; }).join(','), 'N', qn[j], null]; }));
