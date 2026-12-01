@@ -5407,13 +5407,22 @@ var LocalTab = (function () {
       }
       var runL = [];
       [-0.6, -0.45, -0.3, 0.3, 0.45, 0.6].forEach(function (off) {
-        var cx2 = Math.round(sm.x + off * sp), c = 0, inb = false, rl = 0, lens = [];
+        var cx2 = Math.round(sm.x + off * sp), c = 0, inb = false, rl = 0, lens = [], segs = [], cj = 0;
         for (var cy2 = Math.round(sm.y1 - sp * 1.5); cy2 <= Math.round(sm.y1 + sp * 0.15); cy2++) {
           var d2 = dark(cx2, cy2) && !dotMask[cx2 + ',' + cy2] && (OFF.lineb || !isLineRow(cx2, cy2)); // beams drawn close under the staff: its bottom line is not a beam
-          if (d2 && !inb) c++; inb = d2;
-          if (d2) rl++; else { if (rl) lens.push(rl); rl = 0; }
+          if (d2 && !inb) { c++; segs.push([cy2, cy2]); } inb = d2;
+          if (d2) { rl++; segs[segs.length - 1][1] = cy2; } else { if (rl) lens.push(rl); rl = 0; }
         }
         if (rl) lens.push(rl);
+        // (a 16th's short beam stops a little short of the dotted 8th's stem beside it: count only beams joined to
+        // this stem)
+        if (!OFF.tbjoin) {
+          // (followed column by column toward the stem: a beam may slope)
+          // (a small break is antialiasing or a thin stem's edge; a 16th's short beam stops a good way short)
+          var maxGap = Math.max(2, sp * (OFF.tbjoing != null ? OFF.tbjoing : 0.22));
+          segs.forEach(function (sg) { var yc = Math.round((sg[0] + sg[1]) / 2), ok = true, gap = 0, dx = sm.x > cx2 ? 1 : -1; for (var xj = cx2; xj !== sm.x && ok; xj += dx) { if (dark(xj, yc)) { gap = 0; continue; } if (dark(xj, yc - 1)) { yc--; gap = 0; } else if (dark(xj, yc + 1)) { yc++; gap = 0; } else if (++gap > maxGap) ok = false; } if (ok) cj++; });
+          c = cj;
+        }
         // two beams blurred into one thick bar (a soft photo): a run about twice a beam's thickness counts twice
         // (a much longer run is a neighbour's stem caught by the probe, not beams)
         if (!OFF.bthick) lens.forEach(function (l) { if (l >= sp * 0.85 && l <= sp * 1.35) c++; });
@@ -6000,7 +6009,7 @@ var LocalTab = (function () {
     opt = opt || {};
     var sys = systemsOf(an.gray, an.staves), ts = opt.ts || '4/4', carry = opt.carry || [];
     var systems = sys.map(function (staves) {
-      var tracks = staves.map(function (st, k) { var c = carry[k] || {}; var o2 = { ts: ts, th: opt.th, soft: opt.soft, thrK: opt.thrK, lastChord: c.lastChord, prevBar: c.lastBar, dbgNotn: opt.dbgNotn, dbgNotnX: opt.dbgNotnX }, r = readStaff(an.gray, st, o2);
+      var tracks = staves.map(function (st, k) { var c = carry[k] || {}; var o2 = { ts: ts, th: opt.th, soft: opt.soft, thrK: opt.thrK, lastChord: c.lastChord, prevBar: c.lastBar, dbgNotn: opt.dbgNotn, dbgNotnX: opt.dbgNotnX, dbgBeats: opt.dbgBeats }, r = readStaff(an.gray, st, o2);
         // most stems point up from the numbers: read again tuned for that (stems and beams among and above the lines)
         if (r.nUp >= 4 && r.nUp > r.nDown) { o2.upStyle = true; r = readStaff(an.gray, st, o2); } carry[k] = { lastChord: r.lastChord || c.lastChord, lastBar: r.lastBar || c.lastBar }; return r; });
       // a time signature seen on any staff of the system applies to the next systems too
