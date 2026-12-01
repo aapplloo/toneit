@@ -4659,7 +4659,7 @@ var LocalTab = (function () {
         if (OFF.ext4on) { var s1 = rn[0]; while (rn[0] - 1 >= lim0 && any[rn[0] - 1] && dark(rn[0] - 1, lineY(i, rn[0] - 1)) && s1 - (rn[0] - 1) <= Math.round(sp * 0.35)) rn[0]--; }
         var e0 = rn[1]; while (rn[1] + 1 <= lim1 && any[rn[1] + 1] && rn[1] + 1 - e0 <= ext) rn[1]++;
       });
-      var toks = [], tallRuns = [], humps = [];
+      var toks = [], tallRuns = [], humps = [], graceB = -1e9;
       runs.forEach(function (rn) {
         var a0 = rn[0], b0 = rn[1], lyc = lineY(i, (a0 + b0) >> 1), xx, yy;
         // bigger than a fret number (TAB clef, time signature, rest): remember, don't read as a note
@@ -4731,6 +4731,13 @@ var LocalTab = (function () {
           // what is left must be a number (wide somewhere), not the rest of a bend arrow or slur
           var thinAll = ya3 <= lyc - hb + 1 && yb3 >= lyc + hb - 1 && b0 - a0 < sp * 0.35;
           if ((t0 !== ya3 || t1 !== yb3) && wide >= sp * 0.35 && !thinAll) { ya3 = t0; yb3 = t1; }
+        }
+        // (on the top line, a straight stroke running through the whole band and on up out of it is the stem of
+        // something standing above the staff, a grace note or a chord's up-stem; a number's own stem ends at it)
+        // (and the flag hanging right of that stem, joined to it)
+        if (!OFF.gracetop && i === 0 && ya3 <= yTopC + 3) {
+          var upC = a0 - graceB <= 2; for (var xg = a0; xg <= b0 && !upC; xg++) if (cont(xg, yTopC - sp * (OFF.gracetopk || 0.3), OFF.gracethru ? yTopC : yBotC)) upC = true;
+          if (upC) { graceB = b0; if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, 'gracetop']); return; }
         }
         var hh = yb3 - ya3 + 1;
         // too tall for a number, but split by a blank row: the part across the line is the number, the rest is a
