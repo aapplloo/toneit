@@ -5283,7 +5283,10 @@ var LocalTab = (function () {
         for (x6 = X0; x6 <= X1; x6++) if (prof2[x6]) {
           var a5 = x6; while (x6 + 1 <= X1 && (prof2[x6 + 1] || prof2[x6 + 2])) x6++;
           if (!OFF.notsplit && x6 - a5 + 1 > nS * 1.6) {
+            var n6 = segs6.length;
             for (var x5 = a5; x5 <= x6; x5++) if (prof2[x5]) { var a4 = x5; while (x5 + 1 <= x6 && prof2[x5 + 1]) x5++; segs6.push([a4, x5]); }
+            // (no blank column parts them, a rest touching an accidental: try a rest's width at each end)
+            if (OFF.restedgeon && segs6.length - n6 === 1 && x6 - a5 + 1 <= nS * 3.2) { var we = Math.round(nS * (OFF.restedgew || 1.0)); segs6.pop(); segs6.push([a5, a5 + we - 1, 1]); segs6.push([x6 - we + 1, x6, 1]); }
           } else segs6.push([a5, x6]);
         }
         for (var si6 = 0; si6 < segs6.length; si6++) {
@@ -5305,6 +5308,19 @@ var LocalTab = (function () {
             }
           }
           if (qb6 - qa6 < nS * 0.8) continue;
+          // (a sharp or a natural: two upright strokes side by side, each much taller than any stroke of a rest)
+          if (!OFF.restacc) {
+            var tallC = [];
+            for (var xa7 = a6; xa7 <= x6; xa7++) { var r7 = 0, b7 = 0; for (var ya7 = qa6; ya7 <= qb6; ya7++) { if (nclean(xa7, ya7) || nLine(ya7) && dark(xa7, ya7)) { r7++; if (r7 > b7) b7 = r7; } else r7 = 0; } if (b7 >= Math.max(nS * 1.4, (qb6 - qa6) * 0.55)) tallC.push(xa7); }
+            var grp7 = 0, last7 = -1e9; tallC.forEach(function (xc7) { if (xc7 - last7 > 1) grp7++; last7 = xc7; });
+            var span7 = tallC.length ? tallC[tallC.length - 1] - tallC[0] : 0;
+            var join7 = 0;
+            if (grp7 >= 2 && span7 >= nS * 0.2 && span7 <= nS * 0.9) for (var yj7 = qa6; yj7 <= qb6; yj7++) { var all7 = true; for (var xj7 = tallC[0]; xj7 <= tallC[tallC.length - 1] && all7; xj7++) if (!dark(xj7, yj7)) all7 = false; if (all7) join7++; }
+            // (with a hole between the strokes and the bars: a rest's thick body fills it)
+            var wh7 = 0, tt7 = 0; if (join7 >= nS * 0.4) for (var yh7 = qa6; yh7 <= qb6; yh7++) for (var xh7 = tallC[0] + 1; xh7 < tallC[tallC.length - 1]; xh7++) { tt7++; if (!dark(xh7, yh7)) wh7++; }
+            if (opt.dbgRests && join7) opt.dbgRests.push(['acc?', Math.round(cx6), join7, tt7 ? +(wh7 / tt7).toFixed(2) : -1]);
+            if (join7 >= nS * 0.4 && tt7 && wh7 >= tt7 * (OFF.restaccw || 0.38)) { if (opt.dbgRests) opt.dbgRests.push(['notacc', Math.round(cx6)]); continue; }
+          }
           var c7r = classify(vec(function (gx, gy) { return nclean(pa6 + gx, qa6 + gy); }, pb6 - pa6 + 1, qb6 - qa6 + 1), TPL_R);
           // (a neighbour's stem or accidental inside the box spoils the match: try the one connected piece alone)
           if (c7r.score < 0.7 && !OFF.notcomp) {
@@ -5321,6 +5337,8 @@ var LocalTab = (function () {
             }
           }
           if (opt.dbgRests) opt.dbgRests.push(['nota', Math.round(cx6), c7r.s, +c7r.score.toFixed(2)]);
+          // (a window cut out of a longer run must match a rest closely)
+          if (segs6[si6][2] && c7r.score < (OFF.restedges || 0.9)) continue;
           if (c7r.score >= 0.5 && c7r.score < 0.7) weakR.push({ x: cx6, units: +c7r.s, score: c7r.score, h: (qb6 - qa6) / sp, a: a6, b: x6 });
           if (c7r.score >= 0.7) {
             var u6 = +c7r.s;
