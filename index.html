@@ -4659,6 +4659,8 @@ var LocalTab = (function () {
         if (OFF.ext4on) { var s1 = rn[0]; while (rn[0] - 1 >= lim0 && any[rn[0] - 1] && dark(rn[0] - 1, lineY(i, rn[0] - 1)) && s1 - (rn[0] - 1) <= Math.round(sp * 0.35)) rn[0]--; }
         var e0 = rn[1]; while (rn[1] + 1 <= lim1 && any[rn[1] + 1] && rn[1] + 1 - e0 <= ext) rn[1]++;
       });
+      // (two runs grown into each other are one character split where its stroke lies on the line: the bar of a 4)
+      if (!OFF.runmerge) runs = runs.reduce(function (acc, rn) { var lr = acc[acc.length - 1]; if (lr && rn[0] <= lr[1] + 1 && rn[1] - lr[0] + 1 <= sp * (OFF.runmergew || 0.65)) lr[1] = Math.max(lr[1], rn[1]); else acc.push(rn); return acc; }, []);
       var toks = [], tallRuns = [], humps = [], graceB = -1e9;
       runs.forEach(function (rn) {
         var a0 = rn[0], b0 = rn[1], lyc = lineY(i, (a0 + b0) >> 1), xx, yy;
