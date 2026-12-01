@@ -5276,9 +5276,19 @@ var LocalTab = (function () {
           var c6 = 0; for (var y6 = Math.round(nT + nS * 0.6); y6 <= Math.round(nT + nS * 3.4); y6++) if (nclean(x6, y6)) c6++;
           if (c6 >= nS * 0.3) prof2[x6] = 1;
         }
+        // the column runs (a one-column gap bridged); a run too wide for a rest (a rest pressed up against the next
+        // head) is tried again in the pieces that its blank columns part
+        var segs6 = [];
         for (x6 = X0; x6 <= X1; x6++) if (prof2[x6]) {
-          var a6 = x6; while (x6 + 1 <= X1 && (prof2[x6 + 1] || prof2[x6 + 2])) x6++;
+          var a5 = x6; while (x6 + 1 <= X1 && (prof2[x6 + 1] || prof2[x6 + 2])) x6++;
+          if (!OFF.notsplit && x6 - a5 + 1 > nS * 1.6) {
+            for (var x5 = a5; x5 <= x6; x5++) if (prof2[x5]) { var a4 = x5; while (x5 + 1 <= x6 && prof2[x5 + 1]) x5++; segs6.push([a4, x5]); }
+          } else segs6.push([a5, x6]);
+        }
+        for (var si6 = 0; si6 < segs6.length; si6++) {
+          var a6 = segs6[si6][0]; x6 = segs6[si6][1];
           var cx6 = (a6 + x6) / 2, w6 = x6 - a6 + 1;
+          if (opt.dbgRests) opt.dbgRests.push(['nseg', a6, x6]);
           if (w6 < nS * 0.4 || w6 > nS * 1.6) continue;
           if (notes.some(function (n) { return Math.abs(n.x - cx6) < sp * (OFF.notrest09 ? 0.9 : 0.6); }) || mg.some(function (r) { return Math.abs(r.x - cx6) < sp * 0.6; })) continue;
           var qa6 = 1e9, qb6 = -1, pa6 = 1e9, pb6 = -1;
