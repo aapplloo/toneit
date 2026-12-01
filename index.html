@@ -5200,6 +5200,7 @@ var LocalTab = (function () {
       if (dotFound && r.units) r.units *= 1.5;
     }
     // rests: ink blobs in the middle of the staff that are not numbers, bar lines or the clef
+    var weakR = []; // notation-staff rest shapes that matched only loosely (kept to fill a bar that comes up short)
     function findRests() {
       var out = [], prof = new Uint8Array(W), x2, y2;
       for (x2 = Math.max(X0, Math.round(startX + sp * 0.4)); x2 <= X1; x2++) {
@@ -5320,6 +5321,7 @@ var LocalTab = (function () {
             }
           }
           if (opt.dbgRests) opt.dbgRests.push(['nota', Math.round(cx6), c7r.s, +c7r.score.toFixed(2)]);
+          if (c7r.score >= 0.5 && c7r.score < 0.7) weakR.push({ x: cx6, units: +c7r.s, score: c7r.score, h: (qb6 - qa6) / sp, a: a6, b: x6 });
           if (c7r.score >= 0.7) {
             var u6 = +c7r.s;
             // a dot after the rest (dotted rest)
@@ -5621,6 +5623,20 @@ var LocalTab = (function () {
         // thin: not dark a little to both sides along most of it
         var thin = 0, tot = 0; for (yy = bestR[0]; yy <= bestR[1]; yy += 2) { tot++; if (!dark(cx - Math.max(2, Math.round(NS * 0.2)), yy) || !dark(cx + Math.max(2, Math.round(NS * 0.2)), yy)) thin++; }
         if (thin < tot * 0.6) continue;
+        // (a sharp or a natural: a second upright stroke of about the same length close beside it)
+        if (!OFF.notntwin) {
+          var twin = false, L5 = bestR[1] - bestR[0] + 1;
+          for (var tw = Math.round(NS * 0.22); tw <= Math.round(NS * 0.7) && !twin; tw++) [-1, 1].forEach(function (sg) {
+            if (twin) return; var cx9 = cx + sg * tw, run9 = 0, a9 = -1, b9 = null;
+            for (var y9 = Math.round(bestR[0] - NS * 0.6); y9 <= Math.round(bestR[1] + NS * 0.6); y9++) { if (dark(cx9, y9)) { if (a9 < 0) a9 = y9; if (!b9 || y9 - a9 > b9[1] - b9[0]) b9 = [a9, y9]; } else a9 = -1; }
+            if (!(b9 && b9[1] - b9[0] + 1 >= L5 * 0.7 && b9[1] - b9[0] + 1 <= L5 * 1.4 && Math.min(b9[1], bestR[1]) - Math.max(b9[0], bestR[0]) >= L5 * 0.6)) return;
+            // (joined by the sign's thick cross bars: rows dark all the way across between the two strokes)
+            var xa9 = Math.min(cx, cx9), xb9 = Math.max(cx, cx9), joinR = 0;
+            for (var y8 = Math.max(b9[0], bestR[0]); y8 <= Math.min(b9[1], bestR[1]); y8++) { var all8 = true; for (var x8 = xa9; x8 <= xb9 && all8; x8++) if (!dark(x8, y8)) all8 = false; if (all8) joinR++; }
+            if (joinR >= NS * (OFF.notntwinj || 0.45) && L5 <= NS * (OFF.notntwinl || 3.4)) twin = true;
+          });
+          if (twin) continue;
+        }
         var dd = Math.abs(cx - bx); if (!best || dd < best.d - 1 || (Math.abs(dd - best.d) <= 1 && bestR[1] - bestR[0] > best.y1 - best.y0)) best = { x: cx, y0: bestR[0], y1: bestR[1], d: dd };
       }
       // (a down-stem's beams can hang below the search window, close over the tab: follow the stem down to its end)
@@ -5784,6 +5800,19 @@ var LocalTab = (function () {
         }
         var qn = bar.beats.map(function (b, j) { if (b.rest) return b.ru ? b.ru / 4 : null; var r = infos[j]; return r ? r.d : null; });
         var sn = qn.reduce(function (a2, v) { return a2 + (v || 0); }, 0);
+        // the bar comes up short and a loosely matched rest shape stands in a gap between its notes: that rest
+        // (a rest touching a neighbour's accidental or head reads poorly) fills what is missing
+        if (OFF.notnweakon && qn.every(function (v) { return v; }) && sn < len - 0.01 && weakR.length) {
+          var miss = len - sn, NSw = st.notSp || sp;
+          var wk = weakR.filter(function (r) { return r.x > bar.L + sp * 0.5 && r.x < bar.R - sp * 0.3 && !bar.beats.some(function (b) { return Math.abs(b.x - r.x) < NSw * 0.6; }); });
+          if (OFF.notnweakmatch) wk = wk.filter(function (r) { return Math.abs(r.units / 4 - miss) < 0.01; });
+          if (wk.length === 1 && [0.25, 0.5, 0.75, 1, 1.5, 2].some(function (w) { return Math.abs(w - miss) < 0.01; })) {
+            var rb = { x: wk[0].x, n: [], rest: true, rh: wk[0].h, ru: miss * 4, weak: true }, at = 0;
+            while (at < bar.beats.length && bar.beats[at].x < rb.x) at++;
+            bar.beats.splice(at, 0, rb); qn.splice(at, 0, miss); infos.splice(at, 0, null); sn = len;
+            if (opt.dbgNotn) opt.dbgNotn.push({ weak: [Math.round(rb.x), miss, wk[0].units, +wk[0].score.toFixed(2)] });
+          }
+        }
         // the bar is off by one beat's misreading (a beam missed or an extra one, a dot): find the single change
         // that makes it add up and fits the room the notes stand in best
         if (!OFF.notnfix && qn.every(function (v) { return v; }) && Math.abs(sn - len) >= 0.01 && qn.length >= 2) {
