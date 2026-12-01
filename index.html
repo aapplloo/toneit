@@ -3082,7 +3082,10 @@ var PdfTab = (function () {
     var st2 = null, sd = 1e9;
     N.stems.forEach(function (sm) {
       if (sm.x < best.x0 - 1.2 || sm.x > best.x1 + 1.2 || best.y < sm.y0 - ns * 0.9 || best.y > sm.y1 + ns * 0.9) return;
-      var e = Math.min(Math.abs(sm.x - best.x0), Math.abs(sm.x - best.x1)); if (e < sd) { sd = e; st2 = sm; }
+      var e = Math.min(Math.abs(sm.x - best.x0), Math.abs(sm.x - best.x1));
+      // (a stem line that also carries a neighbouring beat's head belongs to that beat first)
+      if (!OFF2.pdfstemown && N.heads.some(function (h) { return h.beat && h.beat !== b && sm.x >= h.x0 - 1.2 && sm.x <= h.x1 + 1.2 && h.y >= sm.y0 - ns * 0.9 && h.y <= sm.y1 + ns * 0.9; })) e += ns;
+      if (e < sd) { sd = e; st2 = sm; }
     });
     var grp = st2 ? N.heads.filter(function (h) { return st2.x >= h.x0 - 1.2 && st2.x <= h.x1 + 1.2 && h.y >= st2.y0 - ns * 0.9 && h.y <= st2.y1 + ns * 0.9; }) : N.heads.filter(function (h) { return Math.abs(h.xc - best.xc) < ns * 0.6; });
     // (two chords can share one stem line — an up-stem and the next chord's down-stem: keep the heads that
@@ -3093,6 +3096,8 @@ var PdfTab = (function () {
     if (d === 1 && st2) {
       // (a stub beam of a neighbouring note ends a little short of this stem, unlike the full beams here)
       var cb = N.beams.filter(function (bm) { return bm.x0 - 1 <= st2.x && st2.x <= bm.x1 + 1; });
+      // (only beams at this stem's height: another group's beam high above must not judge the stubs here)
+      if (!OFF2.pdfcby) cb = cb.filter(function (bm) { var yr = beamAt(bm, Math.max(bm.x0, Math.min(bm.x1, st2.x))); return yr[1] >= st2.y0 - ns * 0.6 && yr[0] <= st2.y1 + ns * 0.6; });
       var sx0 = cb.filter(function (bm) { return Math.abs(bm.x0 - st2.x) < 1.5; }).map(function (bm) { return bm.x0; }), sx1 = cb.filter(function (bm) { return Math.abs(bm.x1 - st2.x) < 1.5; }).map(function (bm) { return bm.x1; });
       var mX0 = sx0.length ? Math.min.apply(null, sx0) : 0, mX1 = sx1.length ? Math.max.apply(null, sx1) : 0;
       if (!OFF2.pdfstub) cb = cb.filter(function (bm) { return !(Math.abs(bm.x0 - st2.x) < 1.5 && bm.x0 > mX0 + 0.5) && !(Math.abs(bm.x1 - st2.x) < 1.5 && bm.x1 < mX1 - 0.5); });
@@ -3102,7 +3107,7 @@ var PdfTab = (function () {
       var nl = Object.keys(lv).length, fl = N.flags.filter(function (f) { return Math.abs(f.x0 - st2.x) < ns * 0.8 && f.y > st2.y0 - ns && f.y < st2.y1 + ns * 2; })[0];
       d = nl ? 0.5 / Math.pow(2, nl - 1) : fl ? FLAG[fl.c] : 1;
     }
-    if (typeof window !== 'undefined' && window.__notnDbg) window.__notnDbg.push({ bx: b.x, grp: grp.map(function (h) { return [h.xc, h.y, h.dur]; }), st2: st2 ? [st2.x, st2.y0, st2.y1] : null, d: d, nb: typeof lv !== 'undefined' && lv ? Object.keys(lv) : [] });
+    if (typeof window !== 'undefined' && window.__notnDbg) window.__notnDbg.push({ bx: b.x, grp: grp.map(function (h) { return [h.xc, h.y, h.dur]; }), st2: st2 ? [st2.x, st2.y0, st2.y1] : null, d: d, nb: typeof lv !== 'undefined' && lv ? Object.keys(lv) : [], cys: typeof cys !== 'undefined' ? cys : null, ncb: typeof cb !== 'undefined' ? cb.map(function (q) { return [q.x0, q.x1, q.y0, q.y1]; }) : null });
     // a dead note's X head looks the same on a quarter and a half: the bar's length decides later
     if (d === 1 && grp.some(function (h) { return h.c === 0xE0AA; })) b.ambig = true;
     if (b.myDots && !OFF2.pdfmyheads) { if (b.myDots.length) d *= 1.5; return d; }
@@ -5113,13 +5118,15 @@ var LocalTab = (function () {
       function offLineInk(xq) { var c = 0; for (var yq = lineY(0, xq) - 1; yq <= lineY(5, xq) + 1; yq++) { var onL = false; for (var li = 0; li < 6; li++) if (Math.abs(yq - lineY(li, xq)) <= tt) onL = true; if (!onL && dark(xq, yq)) c++; } return c; }
       for (var xq = xs0; xq <= xe; xq++) {
         var ink = offLineInk(xq);
+        // (a system bracket's thick bar right at the start runs the staff's whole height: not the clef)
+        if (!started && !OFF.clefbrk && vrun(xq, lineY(0, xq) - sp * 0.2, lineY(5, xq) + sp * 0.2) >= sp * 4.6) { xe = Math.min(Math.round(xq + sp * 3.4), Math.round(barX[0] + sp * 4.6)); continue; }
         if (ink >= (OFF.clef1 ? 1 : Math.max(3, sp * 0.12))) { // (a pixel or two along a thick line is not ink)
           started = true; last = xq; gapRun = 0;
           if (vrun(xq, lineY(0, xq) - sp * 0.3, lineY(2, xq)) >= sp * 1.15) tallTop = true;
           if (vrun(xq, lineY(3, xq), lineY(5, xq) + sp * 0.3) >= sp * 1.15) tallBot = true;
         } else if (started && ++gapRun >= Math.max(2, sp * 0.22)) break;
       }
-      if (tallTop && tallBot && last > 0 && last - xs0 < sp * 2.6) clefX = Math.max(clefX, last);
+      if (tallTop && tallBot && last > 0 && last - xs0 < sp * (OFF.clefbrk ? 2.6 : 3.8)) clefX = Math.max(clefX, last);
     })();
     // a time signature set in the middle of the staff, right after the clef (it does not reach across the lines
     // like a tall sign): two big digits stacked about the staff's middle
@@ -5281,6 +5288,20 @@ var LocalTab = (function () {
           }
           if (qb6 - qa6 < nS * 0.8) continue;
           var c7r = classify(vec(function (gx, gy) { return nclean(pa6 + gx, qa6 + gy); }, pb6 - pa6 + 1, qb6 - qa6 + 1), TPL_R);
+          // (a neighbour's stem or accidental inside the box spoils the match: try the one connected piece alone)
+          if (c7r.score < 0.7 && !OFF.notcomp) {
+            var seedY = -1, ccx = Math.round(cx6); for (var ys7 = Math.round(nT + nS * 0.6); ys7 <= Math.round(nT + nS * 3.4) && seedY < 0; ys7++) if (nclean(ccx, ys7)) seedY = ys7;
+            if (seedY >= 0) {
+              var comp = {}, stc = [[ccx, seedY]], ca0 = ccx, ca1 = ccx, cb0 = seedY, cb1 = seedY, tooBig = false; comp[ccx + ',' + seedY] = 1;
+              while (stc.length && !tooBig) { var pc = stc.pop(); ca0 = Math.min(ca0, pc[0]); ca1 = Math.max(ca1, pc[0]); cb0 = Math.min(cb0, pc[1]); cb1 = Math.max(cb1, pc[1]); if (ca1 - ca0 > nS * 1.7 || cb1 - cb0 > nS * 4) tooBig = true;
+                [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].forEach(function (d9) { var qx = pc[0] + d9[0], qy = pc[1] + d9[1], k9 = qx + ',' + qy; if (!comp[k9] && nclean(qx, qy)) { comp[k9] = 1; stc.push([qx, qy]); } }); }
+              if (!tooBig && cb1 - cb0 >= nS * 0.8) {
+                var c8r = classify(vec(function (gx, gy) { return comp[(ca0 + gx) + ',' + (cb0 + gy)] ? 1 : 0; }, ca1 - ca0 + 1, cb1 - cb0 + 1), TPL_R);
+                if (opt.dbgRests) opt.dbgRests.push(['notcomp', Math.round(cx6), c8r.s, +c8r.score.toFixed(2)]);
+                if (c8r.score > c7r.score) { c7r = c8r; pb6 = ca1; }
+              }
+            }
+          }
           if (opt.dbgRests) opt.dbgRests.push(['nota', Math.round(cx6), c7r.s, +c7r.score.toFixed(2)]);
           if (c7r.score >= 0.7) {
             var u6 = +c7r.s;
@@ -5635,7 +5656,11 @@ var LocalTab = (function () {
           if (opt.dbgNotnX && Math.abs(bx - opt.dbgNotnX) < 3) opt.dbgNotn.push({ side: side, dir: dir, end: end, runs: rr.map(function (r) { return [r[0] - end, r[1] - r[0] + 1]; }), NS: NS });
           if (!OFF.notnchainon) rr.forEach(function (r) {
             // (two or three beams close together can blur into one thick band: count them by its thickness)
-            var h = r[1] - r[0] + 1, mx = OFF.notnmergeon ? 2.4 : 0.8; if (h < NS * 0.28 || h > NS * mx) return;
+            var h = r[1] - r[0] + 1, mx = OFF.notnmergeon ? 2.4 : 0.8;
+            // (two beams blurred into one band right at the stem's end: count both)
+            var atEnd = dir > 0 ? Math.abs(r[0] - end) <= NS * 0.3 : Math.abs(r[1] - end) <= NS * 0.3;
+            if (!OFF.notnmerge2 && atEnd && h > NS * 0.8 && h <= NS * 1.9) { n += Math.max(2, Math.round((h + NS * 0.25) / (NS * 0.75))); return; }
+            if (h < NS * 0.28 || h > NS * mx) return;
             var yc = Math.round((r[0] + r[1]) / 2), ext = 0; for (var xe = cx2; Math.abs(xe - best.x) <= NS * 1.5 && dark(xe, yc); xe += side) ext++;
             // (a neighbour's stub beam can end just short of this stem: count only bands joined to the stem)
             if (!OFF.notnjoin) { var joined = true; for (var xj = Math.min(best.x, cx2); xj <= Math.max(best.x, cx2); xj++) if (!dark(xj, yc) && !dark(xj, yc - 1) && !dark(xj, yc + 1)) { joined = false; break; } if (!joined) return; }
