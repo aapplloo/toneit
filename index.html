@@ -5810,7 +5810,7 @@ var LocalTab = (function () {
         });
       }
       if (opt.dbgNotn) opt.dbgNotn.push({ bx: Math.round(bx), stem: [best.x, best.y0, best.y1], nTop: nTop, nBot: nBot, hollow: hollow, filled: filled, dot: dot, d: d, hy: [hy0, hy1], yB: Math.round(yB) });
-      return { d: d * (dot ? 1.5 : 1), stem: best, up: best.x > bx, nbLocal: nb, hollow: hollow, dot: dot, base: d, NS: NS };
+      return { d: d * (dot ? 1.5 : 1), stem: best, up: best.x > bx, nbLocal: nb, hollow: hollow, filled: filled, dot: dot, base: d, NS: NS };
     }
     function barOut(bar, len) {
       if (!bar.beats.length) { if (opt.dbgNotn) opt.dbgNotn.push({ bar: Math.round(bar.L), qn: [len], empty: true }); return { ts: bar.ts, beats: [{ q: len, r: 1 }], empty: true }; }
@@ -5981,6 +5981,15 @@ var LocalTab = (function () {
             on += q[j9];
           }
         }
+      }
+      // a notation staff above shows the half notes outright: a plain-stem beat whose head there is hollow is a
+      // half (dotted when its dot shows and the time allows)
+      if (!OFF.tabhollow && st.notTop != null && q.length >= 2 && q.every(function (v) { return v; }) && len - sum >= 0.99) {
+        bar.beats.forEach(function (b, j) {
+          if (len - sum < 0.99 || b.rest || q[j] !== 1 || !b.stem || b.stem.up || beamsAt(b.stem).beams) return;
+          var ni = notnImg(b.x); if (!ni || !ni.hollow || (ni.nbLocal && (ni.filled || OFF.tabhollowstrict))) return;
+          var add = ni.dot && len - sum >= 1.99 ? 2 : 1; q[j] += add; sum += add;
+        });
       }
       // the bar is short and some plain-stem beats stand in wide space: they are halves or dotted (an engraver that
       // draws a half note's stem like a quarter's) — share the missing time by the room each one has
