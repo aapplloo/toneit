@@ -5606,6 +5606,8 @@ var LocalTab = (function () {
         if (thin < tot * 0.6) continue;
         var dd = Math.abs(cx - bx); if (!best || dd < best.d - 1 || (Math.abs(dd - best.d) <= 1 && bestR[1] - bestR[0] > best.y1 - best.y0)) best = { x: cx, y0: bestR[0], y1: bestR[1], d: dd };
       }
+      // (a down-stem's beams can hang below the search window, close over the tab: follow the stem down to its end)
+      if (best && !OFF.notnstemext && best.y1 >= Math.round(yB) - 1) { var ylim = st.top - sp * (OFF.notnstemk || 0.45); while (best.y1 + 1 <= ylim && dark(best.x, best.y1 + 1)) best.y1++; }
       // the head(s) at the beat's own column: filled = thick runs, hollow = thin ring parts with a hole between
       var hollow = false, filled = false, hy0 = 1e9, hy1 = -1, bxr;
       // (the head's centre can sit a little off the tab number's centre: look across a few columns)
@@ -5653,6 +5655,13 @@ var LocalTab = (function () {
           var side = side2 > 0 ? 1 : -1, off2 = Math.abs(side2) === 2 ? 0.7 : 0.35;
           var reach = OFF.notnreach19 ? 1.9 : 2.6, cx2 = Math.round(best.x + side * Math.max(2, NS * off2)), ya = dir > 0 ? end - NS * 0.3 : end - NS * reach, yb = dir > 0 ? end + NS * reach : end + NS * 0.3;
           var n = 0, rr = vruns(cx2, ya, yb);
+          // (a slanted beam can run past the stem's end at the probe column, or the stem is cut at the window's edge:
+          // follow a band cut off by the window to its real edge, short of the tab staff)
+          if (OFF.notnexton && rr.length) {
+            var EXT = OFF.notnextk || 0.4;
+            if (dir < 0) { var rl = rr[rr.length - 1], lim = Math.min(yb + NS * EXT, st.top - sp * 0.3); if (rl[1] >= Math.floor(yb)) { rl = rl.slice(); while (rl[1] + 1 <= lim && offHLine(cx2, rl[1] + 1)) rl[1]++; if (rl[1] + 1 <= lim) rr = rr.slice(0, -1).concat([rl]); } }
+            else if (!OFF.notnextup) { var rf = rr[0], lim2 = ya - NS * EXT; if (rf[0] <= Math.ceil(ya)) { rf = rf.slice(); while (rf[0] - 1 >= lim2 && offHLine(cx2, rf[0] - 1)) rf[0]--; if (rf[0] - 1 >= lim2) rr = [rf].concat(rr.slice(1)); } }
+          }
           if (opt.dbgNotnX && Math.abs(bx - opt.dbgNotnX) < 3) opt.dbgNotn.push({ side: side, dir: dir, end: end, runs: rr.map(function (r) { return [r[0] - end, r[1] - r[0] + 1]; }), NS: NS });
           if (!OFF.notnchainon) rr.forEach(function (r) {
             // (two or three beams close together can blur into one thick band: count them by its thickness)
@@ -5690,6 +5699,8 @@ var LocalTab = (function () {
       if (!OFF.notnside && Math.abs(best.x - bx) >= NS * 0.15) nb = best.x > bx ? nTop : nBot;
       // (no filled head anywhere at the beat, a plain stem: the head is hollow even if its hole did not show)
       if (!hollow && !filled && !nb && !OFF.notnunfilled) hollow = true;
+      // (a filled head at the beat outweighs a 'hole' found among stacked heads and the stem)
+      if (!OFF.notnfillwin && hollow && filled) hollow = false;
       var d = nb ? 0.5 / Math.pow(2, nb - 1) : hollow ? 2 : 1;
       // a dot right of the head, between the lines (or on one)
       // a dot: a small round blob right of the heads, at their height
@@ -5712,7 +5723,7 @@ var LocalTab = (function () {
           }
         });
       }
-      if (opt.dbgNotn) opt.dbgNotn.push({ bx: Math.round(bx), stem: [best.x, best.y0, best.y1], nTop: nTop, nBot: nBot, hollow: hollow, filled: filled, dot: dot, d: d, hy: [hy0, hy1] });
+      if (opt.dbgNotn) opt.dbgNotn.push({ bx: Math.round(bx), stem: [best.x, best.y0, best.y1], nTop: nTop, nBot: nBot, hollow: hollow, filled: filled, dot: dot, d: d, hy: [hy0, hy1], yB: Math.round(yB) });
       return { d: d * (dot ? 1.5 : 1), stem: best, up: best.x > bx, nbLocal: nb, hollow: hollow, dot: dot, base: d, NS: NS };
     }
     function barOut(bar, len) {
@@ -5912,7 +5923,7 @@ var LocalTab = (function () {
     opt = opt || {};
     var sys = systemsOf(an.gray, an.staves), ts = opt.ts || '4/4', carry = opt.carry || [];
     var systems = sys.map(function (staves) {
-      var tracks = staves.map(function (st, k) { var c = carry[k] || {}; var o2 = { ts: ts, th: opt.th, soft: opt.soft, thrK: opt.thrK, lastChord: c.lastChord, prevBar: c.lastBar, dbgNotn: opt.dbgNotn }, r = readStaff(an.gray, st, o2);
+      var tracks = staves.map(function (st, k) { var c = carry[k] || {}; var o2 = { ts: ts, th: opt.th, soft: opt.soft, thrK: opt.thrK, lastChord: c.lastChord, prevBar: c.lastBar, dbgNotn: opt.dbgNotn, dbgNotnX: opt.dbgNotnX }, r = readStaff(an.gray, st, o2);
         // most stems point up from the numbers: read again tuned for that (stems and beams among and above the lines)
         if (r.nUp >= 4 && r.nUp > r.nDown) { o2.upStyle = true; r = readStaff(an.gray, st, o2); } carry[k] = { lastChord: r.lastChord || c.lastChord, lastBar: r.lastBar || c.lastBar }; return r; });
       // a time signature seen on any staff of the system applies to the next systems too
