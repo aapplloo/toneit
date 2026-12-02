@@ -4507,7 +4507,10 @@ var LocalTab = (function () {
       LY.push([]);
       for (k = 0; k < nseg; k++) {
         var xa = Math.round(X0 + k * segW), xb = Math.round(X0 + (k + 1) * segW), y0 = st.top + i * sp + offs[k], best = Math.round(y0), bc = -1, r = Math.max(2, Math.round(sp * 0.25));
-        for (var dy = -r; dy <= r; dy++) { var yy = Math.round(y0 + dy), c = 0; for (x = xa; x < xb; x++) if (dark(x, yy)) c++; if (c > bc) { bc = c; best = yy; } }
+        var cnts = {};
+        for (var dy = -r; dy <= r; dy++) { var yy = Math.round(y0 + dy), c = 0; for (x = xa; x < xb; x++) if (dark(x, yy)) c++; cnts[yy] = c; if (c > bc) { bc = c; best = yy; } }
+        // (a thick line is dark across several rows alike: take its middle, not its top edge)
+        if (OFF.lycenteron && bc > 0) { var lo = best, hi = best; while (cnts[lo - 1] != null && cnts[lo - 1] >= bc * (OFF.lyck || 0.9)) lo--; while (cnts[hi + 1] != null && cnts[hi + 1] >= bc * (OFF.lyck || 0.9)) hi++; if (hi - lo + 1 >= (OFF.lycw || 4)) best = Math.round((lo + hi) / 2); }
         LY[i].push(best);
       }
     }
@@ -4541,6 +4544,14 @@ var LocalTab = (function () {
     }
     ths.sort(function (a, b) { return a - b; });
     var t = ths.length ? ths[ths.length >> 1] : 2, tt = Math.ceil(t / 2) + (t > 2 ? 1 : 0);
+    // thick lines (a low-resolution capture blown up): each fitted row sits at the line's top edge — move it to the middle
+    if (OFF.lycenter2on && t >= (OFF.lyct || 5)) for (i = 0; i < 6; i++) for (k = 0; k < nseg; k++) {
+      var xa3 = Math.round(X0 + k * segW), xb3 = Math.round(X0 + (k + 1) * segW), cnt3 = function (yy) { var c3 = 0; for (var x3 = xa3; x3 < xb3; x3++) if (dark(x3, yy)) c3++; return c3; };
+      var y3 = LY[i][k], c0 = cnt3(y3), lo3 = y3, hi3 = y3;
+      if (!c0) continue;
+      while (lo3 > y3 - t && cnt3(lo3 - 1) >= c0 * 0.9) lo3--; while (hi3 < y3 + t && cnt3(hi3 + 1) >= c0 * 0.9) hi3++;
+      LY[i][k] = Math.round((lo3 + hi3) / 2);
+    }
     // bar lines: a continuous dark column from the top line to the bottom line
     var barCol = new Uint8Array(W), XL = Math.max(1, X0 - Math.round(sp)), XR = Math.min(W - 2, X1 + Math.round(sp));
     // a photo that is not perfectly flat leaves bar lines slightly slanted: try a few slants
@@ -4561,6 +4572,34 @@ var LocalTab = (function () {
       if (besideInk(a - side, barSl[a]) > 0.25 && besideInk(x + side, barSl[x]) > 0.25) { for (var z = a; z <= x; z++) barCol[z] = 0; continue; } // a column through stacked numbers
       if (barSl[a] !== 0 && (besideInk(a - side, barSl[a]) > 0.2 || besideInk(x + side, barSl[x]) > 0.2)) { for (z = a; z <= x; z++) barCol[z] = 0; continue; } // a leaning one must stand clear on both sides
       bars.push({ a: a, b: x });
+    }
+    // an arpeggio: a wavy vertical line across the staff in front of a chord — no bar line, and no numbers either
+    var arpCol = new Uint8Array(W), arps = [];
+    if (!OFF.arp) {
+      var lmxA = 2 * tt + 3;
+      var linePx = function (cx, cy) { for (var li = 0; li < 6; li++) if (Math.abs(cy - lineY(li, cx)) <= tt + 1) { var u = cy, d = cy; while (u > cy - lmxA - 2 && dark(cx, u - 1)) u--; while (d < cy + lmxA + 2 && dark(cx, d + 1)) d++; return d - u + 1 <= lmxA; } return false; };
+      var segP = function (cx, cy) { return cx >= 0 && cx < W && dark(cx, cy) && !linePx(cx, cy); };
+      var seenA = {}, spanA = lineY(5, X0) - lineY(0, X0);
+      for (x = XL; x <= XR; x++) {
+        var ys = Math.round(lineY(2, x) + sp * 0.5);
+        if (seenA[x + ',' + ys] || !segP(x, ys)) continue;
+        var stA = [[x, ys]], cpA = {}, ax0 = x, ax1 = x, ay0 = ys, ay1 = ys, nA = 0, bad = false; cpA[x + ',' + ys] = 1;
+        while (stA.length && !bad) { var pA = stA.pop(); nA++; ax0 = Math.min(ax0, pA[0]); ax1 = Math.max(ax1, pA[0]); ay0 = Math.min(ay0, pA[1]); ay1 = Math.max(ay1, pA[1]); if (ax1 - ax0 > sp * 0.9 || nA > sp * sp * 6) bad = true;
+          for (var dxA = -1; dxA <= 1; dxA++) for (var dyA = -1; dyA <= 1; dyA++) { var qxA = pA[0] + dxA, qyA = pA[1] + dyA, kA = qxA + ',' + qyA; if (!cpA[kA] && segP(qxA, qyA)) { cpA[kA] = 1; stA.push([qxA, qyA]); } } }
+        Object.keys(cpA).forEach(function (k2) { seenA[k2] = 1; });
+        if (bad || ay1 - ay0 < spanA * 0.92 || ax1 - ax0 + 1 < sp * 0.2) continue;
+        // wavy: the stroke's middle swings from side to side down its length (a bar line or a stem stays straight)
+        var cs = [];
+        for (var yA = ay0; yA <= ay1; yA++) { var l2 = -1, r2 = -1; for (var xA = ax0; xA <= ax1; xA++) if (cpA[xA + ',' + yA]) { if (l2 < 0) l2 = xA; r2 = xA; } if (l2 >= 0) cs.push([yA, (l2 + r2) / 2]); }
+        if (cs.length < spanA * 0.7) continue;
+        var mY = 0, mX = 0; cs.forEach(function (c) { mY += c[0]; mX += c[1]; }); mY /= cs.length; mX /= cs.length;
+        var sxy = 0, syy = 0; cs.forEach(function (c) { sxy += (c[0] - mY) * (c[1] - mX); syy += (c[0] - mY) * (c[0] - mY); });
+        var slA = syy ? sxy / syy : 0, flips = 0, prev = 0, rmin = 1e9, rmax = -1e9;
+        cs.forEach(function (c) { var rA = c[1] - (mX + slA * (c[0] - mY)); rmin = Math.min(rmin, rA); rmax = Math.max(rmax, rA); var sg = rA > 1 ? 1 : rA < -1 ? -1 : 0; if (sg && prev && sg !== prev) flips++; if (sg) prev = sg; });
+        if (opt.dbgArp) opt.dbgArp.push([ax0, ax1, ay0, ay1, +(rmax - rmin).toFixed(1), flips]);
+        if (rmax - rmin >= Math.max(3, sp * 0.14) && flips >= 4) { arps.push({ a: ax0, b: ax1 }); for (var zA = ax0 - 1; zA <= ax1 + 1; zA++) arpCol[zA] = 1; }
+      }
+      if (arps.length) bars = bars.filter(function (b) { return !arps.some(function (r) { return b.a <= r.b + 2 && b.b >= r.a - 2; }); });
     }
     var merged = [];
     bars.forEach(function (b) { var l = merged[merged.length - 1]; if (l && b.a - l.b < sp * 0.7) l.b = b.b; else merged.push({ a: b.a, b: b.b }); });
@@ -4660,7 +4699,7 @@ var LocalTab = (function () {
       var flag = new Uint8Array(W), any = new Uint8Array(W), block = new Uint8Array(W);
       var thinW = Math.max(2, Math.round(sp * 0.2));
       for (x = X0; x <= X1; x++) {
-        if (barCol[x] || barCol[x - 1] || barCol[x + 1]) continue;
+        if (barCol[x] || barCol[x - 1] || barCol[x + 1] || arpCol[x]) continue;
         var lyx = lineY(i, x);
         // a stem passing through this line (no number here): thin and dark across the whole band
         if (cont(x, lyx - sp * 0.5, lyx + sp * 0.5) && !dark(x - thinW, lyx - Math.round(sp * 0.3)) && !dark(x + thinW, lyx - Math.round(sp * 0.3)) && !dark(x - thinW, lyx + Math.round(sp * 0.3)) && !dark(x + thinW, lyx + Math.round(sp * 0.3))) { block[x] = block[x - 1] = block[x + 1] = 1; continue; }
@@ -4792,7 +4831,10 @@ var LocalTab = (function () {
         if (b0 - a0 + 1 <= sp * 0.45) { // a stem coming down from a note above this line
           for (xx = a0; xx <= b0; xx++) if (stemTop[xx] < lyc - sp * 0.2) { if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, 5]); return; }
         }
-        if (b0 - a0 + 1 <= Math.max(3, sp * 0.26)) { // a bend arrow / slur going up from a note on this or a lower line
+        // (measured off the line: where a stem crosses the line the two blur into a wider blot)
+        var coreW = b0 - a0 + 1;
+        if (!OFF.r6core && UP && coreW > Math.max(3, sp * 0.26) && coreW <= sp * (OFF.r6corew || 0.5)) { coreW = 0; for (yy = ya3; yy <= yb3; yy++) { if (Math.abs(yy - lyc) <= tt + 1) continue; var cw6 = 0; for (xx = a0; xx <= b0; xx++) if (dark(xx, yy)) cw6++; coreW = Math.max(coreW, cw6); } }
+        if (coreW <= Math.max(3, sp * 0.26)) { // a bend arrow / slur going up from a note on this or a lower line
           for (xx = a0; xx <= b0; xx++) if (cont(xx, lyc - sp * 0.8, lyc - sp * 0.3)) { if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, 6]); return; }
         }
         // cut into characters: split wide runs at their thinnest column
@@ -4830,7 +4872,7 @@ var LocalTab = (function () {
           if ((cl.s === '2' || (UP && cl.s === '7')) && cl.score < 0.58 && !OFF.seven) {
             var foot = 0; for (var fy = Math.round(qb - h * 0.18); fy <= qb; fy++) { var fl = -1, fr = -1; for (var fx = pa; fx <= pb; fx++) if (ink(fx, fy) > 0.5) { if (fl < 0) fl = fx; fr = fx; } if (fl >= 0) foot = Math.max(foot, fr - fl + 1); }
             var topBar = 0; for (fy = qa; fy <= Math.round(qa + h * 0.2); fy++) { var tc = 0; for (fx = pa; fx <= pb; fx++) if (ink(fx, fy) > 0.5) tc++; topBar = Math.max(topBar, tc); }
-            if (foot <= w * 0.45 && topBar >= w * 0.85) cl = { s: '7', score: Math.max(cl.score, 0.6), margin: 0.06, s2: '2' };
+            if (foot <= w * (OFF.sevenfoot ? 0.45 : 0.55) && topBar >= w * 0.85) cl = { s: '7', score: Math.max(cl.score, 0.6), margin: 0.06, s2: '2' };
           }
           // round digits the templates mix up (6/0, 9/0, 8/0, 5/6): look where each one is open
           // a 5 has a flat bar across its top from the left edge; a 6 starts with a narrower curve
@@ -4847,6 +4889,8 @@ var LocalTab = (function () {
             // a 0 is hollow in the middle; a 6 has its loop's top there and is open upper right, a 9 lower left
             if (!OFF.r06 && cl.score < 0.86 && cl.s === '0' && mid >= 0.15 && rUp <= 0.25 && lLow >= 0.5) nw = '6';
             else if (!OFF.r09 && cl.score < 0.86 && cl.s === '0' && mid >= 0.15 && lLow <= 0.25 && rUp >= 0.4) nw = '9';
+            // a heavy 9 whose loop comes far down: below the loop its left side is empty, its tail runs down the right
+            else if (!OFF.r09b && cl.score < 0.7 && cl.s === '0' && mid >= 0.15 && zone(0, 0.3, 0.7, 0.85) <= 0.1 && zone(0.6, 1, 0.7, 0.85) >= 0.5 && zone(0, 0.3, 0.25, 0.45) >= 0.5 && h >= 12) nw = '9';
             else if (OFF.r08on && cl.score < 0.86 && cl.s === '0' && mid >= 0.3 && rUp >= 0.3 && lLow >= 0.4) nw = '8';
             // an 8 is pinched at its waist (both outer edges come in), a 0 is widest there
             else if (!OFF.r08b && cl.score < 0.86 && cl.s === '0' && h >= 12 && w >= 7 && mid >= 0.3) {
@@ -4890,6 +4934,9 @@ var LocalTab = (function () {
             // (and it runs on through the cut toward the line above, where a number would end)
             if (mxw <= Math.max(3, sp * 0.2) && slant >= sp * 0.15 && cutA[1] > 0) cl = { s: cl.s, score: 0.3, margin: 0, s2: cl.s2 };
           }
+          // a solid blot (where a thick beam meets a stem on the line) is no digit: every digit has white inside
+          if (!OFF.solidtok && UP && /\d/.test(cl.s) && w >= sp * 0.35 && h >= sp * 0.45) { var inkN = 0; for (var sy9 = qa; sy9 <= qb; sy9++) for (var sx9 = pa; sx9 <= pb; sx9++) if (ink(sx9, sy9) > 0.5) inkN++; var holeN = 0; if (/[0689]/.test(cl.s) && !OFF.solidhole) for (sy9 = qa; sy9 <= qb; sy9++) { var l9 = -1, r9 = -1; for (sx9 = pa; sx9 <= pb; sx9++) if (ink(sx9, sy9) > 0.5) { if (l9 < 0) l9 = sx9; r9 = sx9; } if (l9 >= 0) for (sx9 = l9; sx9 <= r9; sx9++) if (ink(sx9, sy9) <= 0.5) holeN++; }
+            if (inkN >= w * h * (OFF.solidk || 0.86) || (/[0689]/.test(cl.s) && !OFF.solidhole && holeN < w * h * 0.03)) cl = { s: cl.s, score: 0.3, margin: 0, s2: cl.s2 }; }
           if (opt.debug) opt.debug.push({ ly: lyc, stemTop: Math.min.apply(null, Array.prototype.slice.call(stemTop, pa, pb + 1)), probe: lineY(5, pa) + sp * 0.9, line: i, x: pa, w: w, h: h, s: cl.s, score: +cl.score.toFixed(2), m: +cl.margin.toFixed(2), img: (function () { var a2 = []; for (var yy2 = 0; yy2 < h; yy2++) { var row = ''; for (var xx2 = 0; xx2 < w; xx2++) row += ink(pa + xx2, qa + yy2) > 0.5 ? '#' : '.'; a2.push(row); } return a2; })() });
           return { a: pa, b: pb, s: cl.s, score: cl.score, margin: cl.margin, s2: cl.s2, h: h };
         }
@@ -5199,7 +5246,19 @@ var LocalTab = (function () {
     });
     // a sign spanning several lines (clef, time signature, rest) wipes numbers under it; one confined to a single line
     // only takes that line's (a stem or beam end can make one there in a staff with the rhythm drawn above)
-    notes = notes.filter(function (n) { return !overG.some(function (o) { return n.x >= o.a - 1 && n.x <= o.b + 1 && (!(OFF.thinoverOn || UP) || Object.keys(o.lines).length > 1 || o.lines[n.s - 1] || o.b - o.a + 1 > sp * 0.6); }) && !(clefX > 0 && n.x <= clefX + sp * 0.3 && n.x < barX[0] + sp * 4); });
+    if (opt.dbgNotes) opt.dbgNotes.push(['overG', overG.map(function (o) { return [o.a, o.b, Object.keys(o.lines).join('')]; }), Math.round(clefX)]);
+    // (with stems up, a sign on one line that is the end of a beam running in from the side is the beam, however wide)
+    var beamEnd = function (o) {
+      if (OFF.overbeam || !UP || Object.keys(o.lines).length !== 1) return false;
+      var li = +Object.keys(o.lines)[0], ly = lineY(li, Math.round((o.a + o.b) / 2));
+      for (var yy = Math.round(ly - sp * 0.95); yy <= Math.round(ly - tt - 1); yy++) {
+        var l = o.a, r = o.b; while (l > o.a - sp * 1.2 && dark(l - 1, yy)) l--; while (r < o.b + sp * 1.2 && dark(r + 1, yy)) r++;
+        if (o.a - l >= sp * 0.6 || r - o.b >= sp * 0.6) return true;
+      }
+      return false;
+    };
+    overG.forEach(function (o) { o.beamEnd = beamEnd(o); });
+    notes = notes.filter(function (n) { return !overG.some(function (o) { return n.x >= o.a - 1 && n.x <= o.b + 1 && (!(OFF.thinoverOn || UP) || Object.keys(o.lines).length > 1 || o.lines[n.s - 1] || (o.b - o.a + 1 > sp * 0.6 && !o.beamEnd)); }) && !(clefX > 0 && n.x <= clefX + sp * 0.3 && n.x < barX[0] + sp * 4); });
     var startX = barX[0];
     if (clefX > 0 && clefX < barX[0] + sp * 4) startX = clefX;
     usedG.forEach(function (o) { if (o.a < barX[0] + sp * 7) startX = Math.max(startX, o.b); });
@@ -5271,7 +5330,9 @@ var LocalTab = (function () {
               // nothing standing on it or under it (a digit's body is not a flat solid block)
               var yEdge = side > 0 ? Math.round(lineY(lb, cxb) - tt - 1 - hmax - 2) : Math.round(lineY(lb, cxb) + tt + 1 + hmax + 2), clear = 0;
               for (var xe = runA; xe < x2; xe++) if (!dark(xe, yEdge)) clear++;
-              if (clear >= wb * 0.8) out.push({ x: cxb, h: hmax / sp, a: runA, b: x2 - 1, units: side > 0 ? 8 : 16, block: true });
+              // (a short beam drawn between two stems inside the staff is no rest: a stem runs up or down from each end)
+              var stemEnd = function (xs0, dir) { for (var k5 = -3; k5 <= 3; k5++) { var xs5 = xs0 + dir * k5, yc5 = Math.round(lineY(lb, xs5) - side * (tt + 1 + hmax / 2)), u5 = yc5, d5 = yc5; while (u5 > yc5 - sp * 2 && dark(xs5, u5 - 1)) u5--; while (d5 < yc5 + sp * 2 && dark(xs5, d5 + 1)) d5++; if (d5 - u5 + 1 >= sp * 1.1) return true; } return false; };
+              if (clear >= wb * 0.8 && !(!OFF.blkstem && stemEnd(runA, 1) && stemEnd(x2 - 1, -1))) out.push({ x: cxb, h: hmax / sp, a: runA, b: x2 - 1, units: side > 0 ? 8 : 16, block: true });
             }
             runA = -1; hs = [];
             if (hh) { runA = x2; hs = [hh]; side = sd; }
@@ -5587,6 +5648,7 @@ var LocalTab = (function () {
     // a rest drawn inside the tab staff (a 16th rest's hooks sit on the lines like small numbers): a connected
     // shape taller than a number that matches a rest closely is a rest, not the numbers read off its parts
     if (opt.dbgRests) opt.dbgRests.push(["tabrc?", !!OFF.tabrestcompon, !!(TPL_R && TPL_R.length), notes.length]);
+    var tabRestC = null;
     if (!OFF.tabrestcomp && TPL_R && TPL_R.length && notes.length) {
       // (a pixel of a staff line: on a line's rows, in a dark run no taller than the line itself)
       var lineMax = 2 * tt + 3;
@@ -5598,25 +5660,41 @@ var LocalTab = (function () {
         return d - u + 1 > lineMax ? 1 : 0;
       };
       var seenC = {}, restC = [];
+      // seeds: each number read (is it part of a rest?), and anything between the middle lines with no number on it
+      var seeds = [];
       notes.forEach(function (n) {
         if (n.dead) return;
         var ly = Math.round(lineY(n.s - 1, Math.round(n.x))), sx = -1, sy = -1;
         for (var dy = -Math.round(sp * 0.35); dy <= Math.round(sp * 0.35) && sx < 0; dy++) for (var dx = -2; dx <= 2 && sx < 0; dx++) if (cleanC(Math.round(n.x) + dx, ly + dy)) { sx = Math.round(n.x) + dx; sy = ly + dy; }
-        if (sx < 0 || seenC[sx + ',' + sy]) return;
+        if (sx >= 0) seeds.push({ x: sx, y: sy, n: n });
+      });
+      if (!OFF.tabrcscan) for (var sli = 1; sli <= 3; sli++) for (var sxx = X0 + Math.round(sp); sxx <= X1 - Math.round(sp * 0.5); sxx += 2) { var syy = Math.round(lineY(sli, sxx) + sp * 0.5); if (cleanC(sxx, syy)) seeds.push({ x: sxx, y: syy, n: { x: sxx, s: sli + 1.5, fret: -1 } }); }
+      seeds.forEach(function (sd) {
+        var n = sd.n, sx = sd.x, sy = sd.y;
+        if (seenC[sx + ',' + sy]) return;
         var stk = [[sx, sy]], cp = {}, a0 = sx, a1 = sx, b0 = sy, b1 = sy, big = false; cp[sx + ',' + sy] = 1;
-        while (stk.length && !big) { var pq = stk.pop(); a0 = Math.min(a0, pq[0]); a1 = Math.max(a1, pq[0]); b0 = Math.min(b0, pq[1]); b1 = Math.max(b1, pq[1]); if (a1 - a0 > sp * 1.4 || b1 - b0 > sp * 3) big = true;
+        while (stk.length && !big) { var pq = stk.pop(); a0 = Math.min(a0, pq[0]); a1 = Math.max(a1, pq[0]); b0 = Math.min(b0, pq[1]); b1 = Math.max(b1, pq[1]); if (a1 - a0 > sp * (OFF.tabrcBigW || 1.4) || b1 - b0 > sp * (OFF.tabrcBigH || 3.6)) big = true;
           for (var ddx = -1; ddx <= 1; ddx++) for (var ddy = -1; ddy <= 1; ddy++) { var qx = pq[0] + ddx, qy = pq[1] + ddy, kq = qx + ',' + qy; if (!cp[kq] && cleanC(qx, qy)) { cp[kq] = 1; stk.push([qx, qy]); } } }
         Object.keys(cp).forEach(function (k) { seenC[k] = 1; });
         var h = b1 - b0 + 1, w = a1 - a0 + 1;
         if (opt.dbgRests && opt.dbgRestAll) opt.dbgRests.push(['tabrc0', Math.round(n.x), n.s, n.fret, big, +(h / sp).toFixed(2), +(w / sp).toFixed(2)]);
         // (a 'number' that is part of something far taller than a number — beams and stems drawn inside the
         // staff, a rest — is not a number)
-        if (OFF.tabrcdropon && (big || h > sp * (OFF.tabrcDropH || 1.8))) { restC.push({ a: Math.round(n.x) - 1, b: Math.round(n.x) + 1, t: lineY(n.s - 1, Math.round(n.x)) - 1, u: lineY(n.s - 1, Math.round(n.x)) + 1 }); return; }
+        if (OFF.tabrcdropon && n.fret >= 0 && (big || h > sp * (OFF.tabrcDropH || 1.8))) { restC.push({ a: Math.round(n.x) - 1, b: Math.round(n.x) + 1, t: lineY(n.s - 1, Math.round(n.x)) - 1, u: lineY(n.s - 1, Math.round(n.x)) + 1 }); return; }
         if (big || h < sp * (OFF.tabrcH || 1.3) || w < sp * 0.35) return;
-        var c = classify(vec(function (gx, gy) { return cp[(a0 + gx) + ',' + (b0 + gy)] ? 1 : 0; }, w, h), TPL_R);
-        if (opt.dbgRests) opt.dbgRests.push(['tabrc', Math.round(n.x), n.s, c.s, +c.score.toFixed(2), +(h / sp).toFixed(2), +(w / sp).toFixed(2)]);
-        if (c.score >= (OFF.tabrcS || 0.85)) restC.push({ a: a0, b: a1, t: b0, u: b1 });
+        // (close the gaps the removed staff lines leave across the shape before matching it)
+        if (!OFF.tabrcfill) for (var fx = a0; fx <= a1; fx++) { var lastY = -1; for (var fy = b0; fy <= b1; fy++) { if (!cp[fx + ',' + fy]) continue; if (lastY >= 0 && fy - lastY > 1 && fy - lastY <= lineMax + 2) { var allD = true; for (var gy2 = lastY + 1; gy2 < fy && allD; gy2++) if (!dark(fx, gy2)) allD = false; if (allD) for (gy2 = lastY + 1; gy2 < fy; gy2++) cp[fx + ',' + gy2] = 1; } lastY = fy; } }
+        // (a staff line kept where the shape touches it from below/above is not part of the shape)
+        var cb0 = b0, cb1 = b1, rowW = function (yy) { var k2 = 0; for (var xx = a0; xx <= a1; xx++) if (cp[xx + ',' + yy]) k2++; return k2; }, onLine = function (yy) { for (var li = 0; li < 6; li++) if (Math.abs(yy - lineY(li, Math.round((a0 + a1) / 2))) <= tt + 2) return true; return false; };
+        if (!OFF.tabrctrim) { while (cb0 < cb1 - sp && onLine(cb0) && rowW(cb0) <= sp * (OFF.tabrctw || 0.4)) cb0++; if (OFF.tabrctrimb) while (cb1 > cb0 + sp && onLine(cb1) && rowW(cb1) <= sp * 0.3) cb1--; }
+        var c = classify(vec(function (gx, gy) { return cp[(a0 + gx) + ',' + (cb0 + gy)] ? 1 : 0; }, w, cb1 - cb0 + 1), TPL_R);
+        if (opt.dbgRestMask) { var mrows = []; for (var my = b0; my <= b1; my += 2) { var mr = ''; for (var mx = a0; mx <= a1; mx++) mr += cp[mx + ',' + my] ? '#' : '.'; mrows.push(mr); } opt.dbgRestMask.push([Math.round(n.x), a0, b0, mrows]); }
+        if (opt.dbgRests) opt.dbgRests.push(['tabrc', Math.round(n.x), n.s, c.s, +c.score.toFixed(2), +c.margin.toFixed(2), +(h / sp).toFixed(2), +(w / sp).toFixed(2)]);
+        // (a tall two-hook shape across the middle lines: a 16th/8th rest drawn in the tab, matched more loosely)
+        var loose = !OFF.tabrclo && (c.s === '1' || c.s === '2') && c.score >= (OFF.tabrcLoS || 0.7) && c.margin >= (OFF.tabrcLoM || 0.1) && h >= sp * 2.2 && w >= sp * 0.6;
+        if (c.score >= (OFF.tabrcS || 0.85) || loose) restC.push({ a: a0, b: a1, t: b0, u: b1, units: +c.s, score: c.score, h: (b1 - b0 + 1) / sp });
       });
+      tabRestC = restC;
       if (restC.length) notes = notes.filter(function (n) { var y = lineY(n.s - 1, Math.round(n.x)); return !restC.some(function (r) { return n.x >= r.a - 2 && n.x <= r.b + 2 && y >= r.t - sp * 0.3 && y <= r.u + sp * 0.3; }); });
     }
     // bars → beats
@@ -5627,6 +5705,7 @@ var LocalTab = (function () {
       if (R0 - L0 < sp * 1.5) continue;
       if (ts[bi]) curTs = ts[bi];
       var inBar = notes.filter(function (n) { return n.x > L0 && n.x < R0; }).sort(function (p, q) { return p.x - q.x; });
+      if (opt.dbgNotes) opt.dbgNotes.push([Math.round(L0), Math.round(R0), inBar.map(function (n) { return [Math.round(n.x), n.s, n.fret]; })]);
       var beats = [];
       inBar.forEach(function (n) {
         var b = beats[beats.length - 1];
@@ -5643,7 +5722,10 @@ var LocalTab = (function () {
         if (b.stem && b.stem.up && su === 2 && b.stem.y0 < lineY(0, Math.round(b.stem.x)) - sp * (OFF.notupk || 0.3)) b.stem = null;
         if (b.stem) (b.stem.up ? stemLensUp : stemLens).push(effLen(b.stem));
       });
-      if (!restG) restG = findRests();
+      if (!restG) { restG = findRests();
+        // (a rest found as one shape inside the tab staff is a rest of that kind, even where the other ways miss it)
+        if (!OFF.tabrcadd && tabRestC) tabRestC.forEach(function (r) { var xr = (r.a + r.b) / 2, ex = restG.filter(function (g) { return Math.abs(g.x - xr) < sp * 0.6; }); if (!ex.length) restG.push({ x: xr, h: r.h, a: r.a, b: r.b, units: r.units, score: r.score }); else if (!OFF.tabrctype) ex.forEach(function (g) { if (!g.units) { g.units = r.units; g.score = r.score; } }); });
+        if (opt.dbgRests && tabRestC) opt.dbgRests.push(['tabrcadd', tabRestC.map(function (r) { return [Math.round((r.a + r.b) / 2), r.units, +r.score.toFixed(2)]; })]); }
       var inRests = restG.filter(function (r) { return r.x > L0 + sp * 0.5 && r.x < R0 - sp * 0.3; });
       // a bar holding only one wide slanted sign in its middle, no numbers: the measure-repeat sign (%)
       // (its dots can come apart from the stroke: take everything near the middle together)
@@ -6048,11 +6130,15 @@ var LocalTab = (function () {
           // rests come in standard lengths: pick the combination closest to the spacing that fills the bar; a note
           // without a stem is a half or whole (or dotted half)
           var STD = [1, 2, 3, 4, 6, 8, 12, 16], NSTD = [8, 16, 12], bestC = null, bestE = 1e9, typedW = bar.beats.map(function (b) { return b.ru ? 20 : 6; });
-          (function pick(k, acc, rem) {
+          var zeroOK = false;
+          var pick = function (k, acc, rem) {
             if (k === idx.length) { if (rem === 0) { var e = 0; acc.forEach(function (u, m) { e += Math.pow(u - want[m], 2) + (typed[m] && u !== typed[m] ? typedW[idx[m]] : 0); }); if (e < bestE) { bestE = e; bestC = acc.slice(); } } return; }
             if (idx.length > 4) return;
-            (isNote[k] ? NSTD : STD).forEach(function (u) { if (u <= rem) { acc.push(u); pick(k + 1, acc, rem - u); acc.pop(); } });
-          })(0, [], total);
+            (isNote[k] ? NSTD : zeroOK ? [0].concat(STD) : STD).forEach(function (u) { if (u <= rem) { acc.push(u); pick(k + 1, acc, rem - u); acc.pop(); } });
+          };
+          pick(0, [], total);
+          // (more rests than the missing time can hold: some are not rests — keep the ones that fit best)
+          if (!bestC && !OFF.restzero) { zeroOK = true; pick(0, [], total); }
           if (!bestC) { bestC = want.map(function () { return 0; }); bestC[bestC.length - 1] = total; }
           idx.forEach(function (j, m) { q[j] = bestC[m] / 4; });
           q = q.filter(function (v, j) { if (bar.beats[j].rest && !v) { bar.beats[j].drop = true; return false; } return true; });
