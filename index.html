@@ -5335,15 +5335,20 @@ var LocalTab = (function () {
           // (a sharp or a natural: two upright strokes side by side, each much taller than any stroke of a rest)
           if (!OFF.restacc) {
             var tallC = [];
-            for (var xa7 = a6; xa7 <= x6; xa7++) { var r7 = 0, b7 = 0; for (var ya7 = qa6; ya7 <= qb6; ya7++) { if (nclean(xa7, ya7) || nLine(ya7) && dark(xa7, ya7)) { r7++; if (r7 > b7) b7 = r7; } else r7 = 0; } if (b7 >= Math.max(nS * 1.4, (qb6 - qa6) * 0.55)) tallC.push(xa7); }
-            var grp7 = 0, last7 = -1e9; tallC.forEach(function (xc7) { if (xc7 - last7 > 1) grp7++; last7 = xc7; });
-            var span7 = tallC.length ? tallC[tallC.length - 1] - tallC[0] : 0;
-            var join7 = 0;
-            if (grp7 >= 2 && span7 >= nS * 0.2 && span7 <= nS * 0.9) for (var yj7 = qa6; yj7 <= qb6; yj7++) { var all7 = true; for (var xj7 = tallC[0]; xj7 <= tallC[tallC.length - 1] && all7; xj7++) if (!dark(xj7, yj7)) all7 = false; if (all7) join7++; }
-            // (with a hole between the strokes and the bars: a rest's thick body fills it)
-            var wh7 = 0, tt7 = 0; if (join7 >= nS * 0.4) for (var yh7 = qa6; yh7 <= qb6; yh7++) for (var xh7 = tallC[0] + 1; xh7 < tallC[tallC.length - 1]; xh7++) { tt7++; if (!dark(xh7, yh7)) wh7++; }
-            if (opt.dbgRests && join7) opt.dbgRests.push(['acc?', Math.round(cx6), join7, tt7 ? +(wh7 / tt7).toFixed(2) : -1]);
-            if (join7 >= nS * 0.4 && tt7 && wh7 >= tt7 * (OFF.restaccw || 0.38)) { if (opt.dbgRests) opt.dbgRests.push(['notacc', Math.round(cx6)]); continue; }
+            for (var xa7 = a6; xa7 <= x6; xa7++) { var r7 = 0, b7 = 0; for (var ya7 = qa6; ya7 <= qb6; ya7++) { if (nclean(xa7, ya7) || nLine(ya7) && dark(xa7, ya7)) { r7++; if (r7 > b7) b7 = r7; } else r7 = 0; } if (b7 >= Math.max(nS * 1.4, OFF.restacccap ? (qb6 - qa6) * 0.55 : Math.min((qb6 - qa6) * 0.55, nS * 2.2))) tallC.push(xa7); }
+            // (the strokes in pairs side by side: a neighbour's stem running past the sign must not hide it)
+            var gs7 = []; tallC.forEach(function (xc7) { var lg = gs7[gs7.length - 1]; if (lg && xc7 - lg[1] <= 1) lg[1] = xc7; else gs7.push([xc7, xc7]); });
+            var acc7 = false;
+            for (var gp7 = 0; gp7 + 1 < gs7.length && !acc7; gp7++) for (var gq7 = gp7 + 1; gq7 < gs7.length && !acc7; gq7++) {
+              var xl7 = gs7[gp7][0], xr7 = gs7[gq7][1], span7 = xr7 - xl7; if (span7 < nS * 0.2 || span7 > nS * 0.9) continue;
+              if (OFF.restaccpair && (gp7 !== 0 || gq7 !== gs7.length - 1)) continue;
+              var join7 = 0; for (var yj7 = qa6; yj7 <= qb6; yj7++) { var all7 = true; for (var xj7 = xl7; xj7 <= xr7 && all7; xj7++) if (!dark(xj7, yj7)) all7 = false; if (all7) join7++; }
+              if (join7 < nS * 0.4) continue;
+              var wh7 = 0, tt7 = 0; for (var yh7 = qa6; yh7 <= qb6; yh7++) for (var xh7 = xl7 + 1; xh7 < xr7; xh7++) { tt7++; if (!dark(xh7, yh7)) wh7++; }
+              if (opt.dbgRests) opt.dbgRests.push(['acc?', Math.round(cx6), join7, tt7 ? +(wh7 / tt7).toFixed(2) : -1, xl7, xr7]);
+              if (tt7 && wh7 >= tt7 * (OFF.restaccw || 0.38)) acc7 = true;
+            }
+            if (acc7) { if (opt.dbgRests) opt.dbgRests.push(['notacc', Math.round(cx6)]); continue; }
           }
           var c7r = classify(vec(function (gx, gy) { return nclean(pa6 + gx, qa6 + gy); }, pb6 - pa6 + 1, qb6 - qa6 + 1), TPL_R);
           // (a neighbour's stem or accidental inside the box spoils the match: try the one connected piece alone)
@@ -5892,6 +5897,13 @@ var LocalTab = (function () {
         }
         var qn = bar.beats.map(function (b, j) { if (b.rest) return b.ru ? b.ru / 4 : null; var r = infos[j]; return r ? r.d : null; });
         var sn = qn.reduce(function (a2, v) { return a2 + (v || 0); }, 0);
+        // one note whose stem could not be read (a whole note's ring, a stem lost in a chord): it takes what the
+        // bar lacks, when that is a plain length
+        if (!OFF.notnnull) {
+          var nulls = []; qn.forEach(function (v, j) { if (!v && !bar.beats[j].rest) nulls.push(j); });
+          var missN = len - sn;
+          if (nulls.length === 1 && qn.every(function (v, j) { return v || j === nulls[0]; }) && [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4].some(function (w) { return Math.abs(w - missN) < 0.01; })) { qn[nulls[0]] = missN; sn = len; }
+        }
         // the bar comes up short and a loosely matched rest shape stands in a gap between its notes: that rest
         // (a rest touching a neighbour's accidental or head reads poorly) fills what is missing
         if (OFF.notnweakon && qn.every(function (v) { return v; }) && sn < len - 0.01 && weakR.length) {
