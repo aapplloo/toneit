@@ -3182,7 +3182,8 @@ var PdfTab = (function () {
     (D.nrest || []).forEach(function (g) {
       if (!REST[g.c]) return; var cx = (g.x0 + g.x1) / 2;
       if (beats.some(function (b) { return (b.rest || !b.notes.length) && Math.abs(b.x - cx) < sp * 0.6; })) return;
-      var dot = D.nrest.some(function (d) { return d.c === 0xE1E7 && d.x0 - g.x1 > 0 && d.x0 - g.x1 < sp * 1.1 && Math.abs(d.y - g.y) < sp * 1.9; });
+      // (a dot with another rest between it and this one belongs to that nearer rest)
+      var dot = D.nrest.some(function (d) { return d.c === 0xE1E7 && d.x0 - g.x1 > 0 && d.x0 - g.x1 < sp * 1.1 && Math.abs(d.y - g.y) < sp * 1.9 && (OFF.pdfrdot2 || !D.nrest.some(function (g2) { return g2 !== g && REST[g2.c] && g2.x0 >= g.x1 - 0.5 && g2.x1 <= d.x0 + 0.5; })); });
       beats.push({ x: cx, notes: [], stem: null, rest: REST[g.c], g: g, nDot: dot });
     });
     beats.sort(function (a, b) { return a.x - b.x; });
@@ -3208,11 +3209,20 @@ var PdfTab = (function () {
     // durations (quarter = 1)
     beats.forEach(function (b) {
       if (b.rest && b.nDot) { b.dur = b.rest * 1.5; return; }
-      if (b.rest) { var dr = D.gl.some(function (g) { return g.c === 0xE1E7 && g.x0 - b.g.x1 > 0 && g.x0 - b.g.x1 < sp * 1.1 && Math.abs(g.y - b.g.y) < sp * 1.9; }); b.dur = b.rest * (dr ? 1.5 : 1); return; }
+      if (b.rest) { var dr = D.gl.some(function (g) { return g.c === 0xE1E7 && g.x0 - b.g.x1 > 0 && g.x0 - b.g.x1 < sp * 1.1 && Math.abs(g.y - b.g.y) < sp * 1.9 && (OFF.pdfrdot2 || !D.gl.concat(D.nrest || []).some(function (g2) { return g2 !== b.g && REST[g2.c] && g2.x0 >= b.g.x1 - 0.5 && g2.x1 <= g.x0 + 0.5; })); }); b.dur = b.rest * (dr ? 1.5 : 1); return; }
       var s = b.stem; if (!s && b.notes.length && D.notn && !D.stems.length) { b.dur = notnDur(D.notn, b, sp); if (b.dur) b.fromNotn = true; b.sl = -1; return; }
       if (!s) { b.dur = null; return; }
-      var lv = {}; D.beams.forEach(function (bm) { if (bm.x0 - sp * 0.13 <= s.x && s.x <= bm.x1 + sp * 0.13) lv[Math.round(bm.y0 * 2) / 2] = 1; });
+      // (only bars at the stem's foot are its beams: a line further down is a hairpin or a bracket)
+      var nearFoot = function (bm) { if (OFF.pdftbfoot) return true; var e = beamAt(bm, Math.max(bm.x0, Math.min(bm.x1, s.x))), c = (e[0] + e[1]) / 2; return c >= s.y0 - sp * 0.3 && c <= s.y1 + sp * 0.6; };
+      var lv = {}; D.beams.forEach(function (bm) { if (bm.x0 - sp * 0.13 <= s.x && s.x <= bm.x1 + sp * 0.13 && nearFoot(bm)) lv[Math.round(bm.y0 * 2) / 2] = 1; });
       var nl = Object.keys(lv).length, fl = D.gl.filter(function (g) { return FLAG[g.c] && Math.abs(g.x0 - s.x) < sp * 0.5 && (OFF.pdfflag || (g.y > s.y0 - sp && g.y < s.y1 + sp * 2)); })[0];
+      // (one beam drawn as pieces at a slant: count beam levels by their centres at the stem, a beam apart)
+      if (!OFF.pdftbcl && nl > 1) {
+        var cys = []; D.beams.forEach(function (bm) { if (bm.x0 - sp * 0.13 <= s.x && s.x <= bm.x1 + sp * 0.13 && nearFoot(bm)) { var e = beamAt(bm, Math.max(bm.x0, Math.min(bm.x1, s.x))); cys.push((e[0] + e[1]) / 2); } });
+        cys.sort(function (a2, b2) { return a2 - b2; }); var ncl = cys.length ? 1 : 0; for (var ci = 1; ci < cys.length; ci++) if (cys[ci] - cys[ci - 1] > sp * 0.35) ncl++;
+        nl = ncl;
+        if (window.__pdfBeamX && Math.abs(s.x - window.__pdfBeamX) < 3) window.__pdfBeamD = { s: [s.x, s.y0, s.y1], cys: cys, bms: D.beams.filter(function (bm) { return bm.x0 - sp * 0.13 <= s.x && s.x <= bm.x1 + sp * 0.13; }).map(function (bm) { return [bm.x0, bm.x1, bm.y0, bm.y1]; }), sp: sp };
+      }
       var d = nl ? 0.5 / Math.pow(2, nl - 1) : fl ? FLAG[fl.c] : (s.y1 - s.y0 < sp * 1.41 ? 2 : 1);
       var dot = D.gl.some(function (g) { return g.c === 0xE1E7 && g.x0 - s.x > sp * 0.08 && g.x0 - s.x < sp * 1.1 && g.y > bot - sp * 0.6; });
       // score + tab: a hollow notehead straight above in the notation staff says half (or whole) note
