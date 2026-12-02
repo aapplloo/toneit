@@ -4813,7 +4813,8 @@ var LocalTab = (function () {
         if (!OFF.bandext && t >= (OFF.bandextt || 6) && yb3 - ya3 + 1 < sp * 0.97) {
           var ya0 = ya3, yb0 = yb3;
           var rowAny = function (yr) { for (var xr = a0; xr <= b0; xr++) if (dark(xr, yr)) return true; return false; };
-          if (yb3 >= yBotC - 1 && cutB[1] === 0 && i < 5) { var ye = yb3; while (ye < lyc + sp * 0.78 && rowAny(ye + 1)) ye++; if (!rowAny(ye + 1) && ye > yb3 && !rowAny(ye + 2)) yb3 = ye; }
+          var realCutB = Math.round(cutB[0]) !== Math.round(lyc + hb + 1);
+          if (yb3 >= yBotC - 1 && cutB[1] === 0 && i < 5) { var ye = yb3; while (ye < lyc + sp * 0.78 && rowAny(ye + 1)) ye++; if (!rowAny(ye + 1) && ye > yb3 && (!rowAny(ye + 2) || (realCutB && !OFF.bandcut && ye + 1 >= cutB[0] - 1))) yb3 = ye; }
           if (ya3 <= yTopC + 1 && cutA[1] === 0 && i > 0) { var yt = ya3; while (yt > lyc - sp * 0.78 && rowAny(yt - 1)) yt--; if (!rowAny(yt - 1) && yt < ya3 && !rowAny(yt - 2)) ya3 = yt; }
           if (yb3 - ya3 + 1 >= sp * 0.97) { ya3 = ya0; yb3 = yb0; }
         }
@@ -4947,23 +4948,27 @@ var LocalTab = (function () {
             if (mxw <= Math.max(3, sp * 0.2) && slant >= sp * 0.15 && cutA[1] > 0) cl = { s: cl.s, score: 0.3, margin: 0, s2: cl.s2 };
           }
           // a heavy round 0 (wider than the fonts' 0s): a closed ring around a hole in its very middle
-          if (!OFF.ring0 && cl.s === '0' && cl.score >= 0.4 && cl.score < 0.6 && w >= 6 && h >= 10) {
+          var ringOk = false;
+          if (cl.s === '0' && w >= 6 && h >= 10 && (!OFF.ring0 || !OFF.ring0w)) {
             var hx = Math.round(pa + w / 2), hy = Math.round(qa + h / 2), hseen = {}, hst = [], hx0 = 1e9, hx1 = -1, hy0 = 1e9, hy1 = -1, leak = false;
             if (ink(hx, hy) <= 0.5) { hst.push([hx, hy]); hseen[hx + ',' + hy] = 1; }
             while (hst.length && !leak) { var hp = hst.pop(); if (hp[0] <= pa || hp[0] >= pb || hp[1] <= qa || hp[1] >= qb) { leak = true; break; } hx0 = Math.min(hx0, hp[0]); hx1 = Math.max(hx1, hp[0]); hy0 = Math.min(hy0, hp[1]); hy1 = Math.max(hy1, hp[1]);
               [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dd) { var nx9 = hp[0] + dd[0], ny9 = hp[1] + dd[1], kk9 = nx9 + ',' + ny9; if (!hseen[kk9] && ink(nx9, ny9) <= 0.5) { hseen[kk9] = 1; hst.push([nx9, ny9]); } }); }
-            if (hst.length === 0 && !leak && hx1 >= 0 && hy1 - hy0 + 1 >= h * 0.4 && hx1 - hx0 + 1 >= w * 0.2 && Math.abs((hy0 + hy1) / 2 - (qa + qb) / 2) <= h * 0.15 && Math.abs((hx0 + hx1) / 2 - (pa + pb) / 2) <= w * 0.15) cl = { s: '0', score: 0.62, margin: 0.06, s2: cl.s2 };
+            ringOk = hst.length === 0 && !leak && hx1 >= 0 && hy1 - hy0 + 1 >= h * 0.4 && hx1 - hx0 + 1 >= w * 0.2 && Math.abs((hy0 + hy1) / 2 - (qa + qb) / 2) <= h * 0.15 && Math.abs((hx0 + hx1) / 2 - (pa + pb) / 2) <= w * 0.15;
+            // a heavy round 0 (wider than the fonts' 0s): a closed ring around a hole in its very middle
+            if (!OFF.ring0 && ringOk && cl.score >= 0.4 && cl.score < 0.6) cl = { s: '0', score: 0.62, margin: 0.06, s2: cl.s2 };
           }
           // a solid blot (where a thick beam meets a stem on the line) is no digit: every digit has white inside
           if (!OFF.solidtok && UP && /\d/.test(cl.s) && w >= sp * 0.35 && h >= sp * 0.45) { var inkN = 0; for (var sy9 = qa; sy9 <= qb; sy9++) for (var sx9 = pa; sx9 <= pb; sx9++) if (ink(sx9, sy9) > 0.5) inkN++; var holeN = 0; if (/[0689]/.test(cl.s) && !OFF.solidhole) for (sy9 = qa; sy9 <= qb; sy9++) { var l9 = -1, r9 = -1; for (sx9 = pa; sx9 <= pb; sx9++) if (ink(sx9, sy9) > 0.5) { if (l9 < 0) l9 = sx9; r9 = sx9; } if (l9 >= 0) for (sx9 = l9; sx9 <= r9; sx9++) if (ink(sx9, sy9) <= 0.5) holeN++; }
             if (inkN >= w * h * (OFF.solidk || 0.86) || (/[0689]/.test(cl.s) && !OFF.solidhole && holeN < w * h * 0.03)) cl = { s: cl.s, score: 0.3, margin: 0, s2: cl.s2 }; }
           if (opt.debug) opt.debug.push({ ly: lyc, stemTop: Math.min.apply(null, Array.prototype.slice.call(stemTop, pa, pb + 1)), probe: lineY(5, pa) + sp * 0.9, line: i, x: pa, w: w, h: h, s: cl.s, score: +cl.score.toFixed(2), m: +cl.margin.toFixed(2), img: (function () { var a2 = []; for (var yy2 = 0; yy2 < h; yy2++) { var row = ''; for (var xx2 = 0; xx2 < w; xx2++) row += ink(pa + xx2, qa + yy2) > 0.5 ? '#' : '.'; a2.push(row); } return a2; })() });
-          return { a: pa, b: pb, s: cl.s, score: cl.score, margin: cl.margin, s2: cl.s2, h: h };
+          return { a: pa, b: pb, s: cl.s, score: cl.score, margin: cl.margin, s2: cl.s2, h: h, ring: ringOk };
         }
         var parts = pieces.map(function (pc) { return readPiece(pc[0], pc[1]); }).filter(Boolean);
         if (pieces.length > 1) { // was splitting right? a wide X or a touching pair: keep whichever reads better
           var whole = readPiece(a0, b0), mean = parts.reduce(function (s2, q) { return s2 + q.score; }, 0) / Math.max(1, parts.length);
-          if (whole && (whole.score >= mean - 0.02 || /[\(\)<>]/.test(parts.map(function (q) { return q.s; }).join('')) && whole.score > 0.7)) parts = [whole];
+          // (a closed ring with a hole in its middle is one 0, however well its halves pass for 1s)
+          if (whole && (whole.score >= mean - 0.02 || /[\(\)<>]/.test(parts.map(function (q) { return q.s; }).join('')) && whole.score > 0.7 || (!OFF.ringwhole && whole.ring && whole.score >= 0.5 && parts.every(function (q) { return q.s === '1'; })))) parts = [whole];
         }
         parts.forEach(function (tk) { if (tk.score >= 0.55) toks.push(tk); else if (!OFF.xweakbr && tk.score >= 0.4 && /[<>()]/.test(tk.s) && tk.h >= sp * 0.8) tallRuns.push([tk.a, tk.b]); if (tk.h <= sp * 0.58) humps.push([tk.a, tk.b]); }); // (a faint half of a big X: try it as one)
       });
@@ -5136,6 +5141,9 @@ var LocalTab = (function () {
           var xc = cd[0], hw = cd[1];
           if (hw < sp * 0.2 || hw > sp * (i > 0 && i < 5 ? (OFF.xcandw || 0.85) : 0.7)) return;
           if (notes.some(function (n) { return n.s === i + 1 && Math.abs(n.x - xc) < sp * 0.6; })) return;
+          // (the flag at the foot of a stem coming down from a number above is no X)
+          if (opt.dbgRun) opt.dbgRun.push([i, Math.round(xc), 'xflag?', notes.filter(function (n) { return n.s - 1 < i && Math.abs(n.x - xc) <= sp * 0.6; }).map(function (n) { return [n.s, Math.round(n.x)]; })]);
+          if (!OFF.xflag && notes.some(function (n) { if (n.s - 1 >= i || Math.abs(n.x - xc) > sp * 0.6) return false; var yTop = lineY(n.s - 1, Math.round(n.x)) + sp * 0.55, yC = lyX(Math.round(xc)); for (var xs = Math.round(xc - sp * 0.7); xs <= Math.round(xc + sp * 0.7); xs++) { var miss9 = 0, tot9 = 0; for (var yy = Math.round(yTop + sp * 0.5); yy <= Math.round(yC - sp * 0.3); yy++) { tot9++; if (!dark(xs, yy) && !dark(xs - 1, yy) && !dark(xs + 1, yy)) miss9++; } if (tot9 > sp * 0.5 && miss9 <= Math.max(1, tot9 * 0.06)) return true; } return false; })) return;
           var hit = false, dyMax = Math.round(sp * 0.3); for (var dx = -2; dx <= 2 && !hit; dx++) for (var dyc = -dyMax; dyc <= dyMax && !hit; dyc++) if (arms(Math.round(xc + dx), hw, dyc)) hit = true; // the crossing can sit a little off the traced line
           if (opt.dbgRun) opt.dbgRun.push([i, Math.round(xc), 'xcand', hit, armDiag]);
           if (hit) { glyphs++; notes.push({ s: i + 1, x: xc, dead: true, fret: 0, unsure: false }); }
@@ -5159,6 +5167,13 @@ var LocalTab = (function () {
     // a stem rising through a line next to a beam can look like a tall sign there: a thin one alone on one line is not
     if (UP) over = over.filter(function (o) { return o.b - o.a + 1 > sp * 0.55; }); // with stems up, thin tall strokes are stems at beams
     if (OFF.thinoverOn || UP) over = over.filter(function (o) { return o.b - o.a + 1 > sp * 0.3 || over.some(function (q) { return q !== o && q.line !== o.line && q.a <= o.b + sp * 0.3 && q.b >= o.a - sp * 0.3; }); });
+    // (a thin one where a stem rises from a number below it up through the lines is that stem, stems up or not)
+    else if (!OFF.thinstem) over = over.filter(function (o) {
+      if (o.b - o.a + 1 > sp * 0.3 || over.some(function (q) { return q !== o && q.line !== o.line && q.a <= o.b + sp * 0.3 && q.b >= o.a - sp * 0.3; })) return true;
+      var ly = lineY(o.line, Math.round((o.a + o.b) / 2));
+      for (var xs = o.a; xs <= o.b; xs++) { var yy = ly, run = 0; while (yy > ly - sp * 3 && (dark(xs, yy) || dark(xs - 1, yy) || dark(xs + 1, yy))) { yy--; run++; } if (run >= sp * 1.3 && notes.some(function (n) { return n.s - 1 > o.line && Math.abs(n.x - xs) < sp * 0.5; })) return false; }
+      return true;
+    });
     over.sort(function (p, q) { return p.a - q.a; }).forEach(function (o) { var l = overG[overG.length - 1]; if (l && o.a - l.b < sp * 0.6) { l.a = Math.min(l.a, o.a); l.b = Math.max(l.b, o.b); l.lines[o.line] = 1; } else { var lines = {}; lines[o.line] = 1; overG.push({ a: o.a, b: o.b, lines: lines }); } });
     function readTall(a2, b2, yTop, yBot, set) {
       var qa = 1e9, qb = -1, xa = 1e9, xb = -1, xx, yy;
