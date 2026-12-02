@@ -5584,6 +5584,41 @@ var LocalTab = (function () {
       return -1;
     }
     if (opt.dbgStemX) opt.dbgStemX.forEach(function (q) { var yB = lineY(5, q.x), col = []; for (var cx = q.x - 14; cx <= q.x + 14; cx += 2) { var r = ''; for (var yy = Math.round(yB - sp * 0.6); yy <= Math.round(yB + sp * 2.8); yy += 3) r += dark(cx, yy) ? '#' : '.'; col.push(cx + ' ' + r); } q.col = col; q.dd = []; q.st = stemAt(q.x, q.dd); q.yB = yB; });
+    // a rest drawn inside the tab staff (a 16th rest's hooks sit on the lines like small numbers): a connected
+    // shape taller than a number that matches a rest closely is a rest, not the numbers read off its parts
+    if (opt.dbgRests) opt.dbgRests.push(["tabrc?", !!OFF.tabrestcompon, !!(TPL_R && TPL_R.length), notes.length]);
+    if (!OFF.tabrestcomp && TPL_R && TPL_R.length && notes.length) {
+      // (a pixel of a staff line: on a line's rows, in a dark run no taller than the line itself)
+      var lineMax = 2 * tt + 3;
+      var cleanC = function (cx, cy) {
+        if (!dark(cx, cy)) return 0;
+        var nearL = false; for (var li = 0; li < 6 && !nearL; li++) if (Math.abs(cy - lineY(li, cx)) <= tt + 2) nearL = true;
+        if (!nearL) return 1;
+        var u = cy, d = cy; while (u > cy - lineMax - 2 && dark(cx, u - 1)) u--; while (d < cy + lineMax + 2 && dark(cx, d + 1)) d++;
+        return d - u + 1 > lineMax ? 1 : 0;
+      };
+      var seenC = {}, restC = [];
+      notes.forEach(function (n) {
+        if (n.dead) return;
+        var ly = Math.round(lineY(n.s - 1, Math.round(n.x))), sx = -1, sy = -1;
+        for (var dy = -Math.round(sp * 0.35); dy <= Math.round(sp * 0.35) && sx < 0; dy++) for (var dx = -2; dx <= 2 && sx < 0; dx++) if (cleanC(Math.round(n.x) + dx, ly + dy)) { sx = Math.round(n.x) + dx; sy = ly + dy; }
+        if (sx < 0 || seenC[sx + ',' + sy]) return;
+        var stk = [[sx, sy]], cp = {}, a0 = sx, a1 = sx, b0 = sy, b1 = sy, big = false; cp[sx + ',' + sy] = 1;
+        while (stk.length && !big) { var pq = stk.pop(); a0 = Math.min(a0, pq[0]); a1 = Math.max(a1, pq[0]); b0 = Math.min(b0, pq[1]); b1 = Math.max(b1, pq[1]); if (a1 - a0 > sp * 1.4 || b1 - b0 > sp * 3) big = true;
+          for (var ddx = -1; ddx <= 1; ddx++) for (var ddy = -1; ddy <= 1; ddy++) { var qx = pq[0] + ddx, qy = pq[1] + ddy, kq = qx + ',' + qy; if (!cp[kq] && cleanC(qx, qy)) { cp[kq] = 1; stk.push([qx, qy]); } } }
+        Object.keys(cp).forEach(function (k) { seenC[k] = 1; });
+        var h = b1 - b0 + 1, w = a1 - a0 + 1;
+        if (opt.dbgRests && opt.dbgRestAll) opt.dbgRests.push(['tabrc0', Math.round(n.x), n.s, n.fret, big, +(h / sp).toFixed(2), +(w / sp).toFixed(2)]);
+        // (a 'number' that is part of something far taller than a number — beams and stems drawn inside the
+        // staff, a rest — is not a number)
+        if (OFF.tabrcdropon && (big || h > sp * (OFF.tabrcDropH || 1.8))) { restC.push({ a: Math.round(n.x) - 1, b: Math.round(n.x) + 1, t: lineY(n.s - 1, Math.round(n.x)) - 1, u: lineY(n.s - 1, Math.round(n.x)) + 1 }); return; }
+        if (big || h < sp * (OFF.tabrcH || 1.3) || w < sp * 0.35) return;
+        var c = classify(vec(function (gx, gy) { return cp[(a0 + gx) + ',' + (b0 + gy)] ? 1 : 0; }, w, h), TPL_R);
+        if (opt.dbgRests) opt.dbgRests.push(['tabrc', Math.round(n.x), n.s, c.s, +c.score.toFixed(2), +(h / sp).toFixed(2), +(w / sp).toFixed(2)]);
+        if (c.score >= (OFF.tabrcS || 0.85)) restC.push({ a: a0, b: a1, t: b0, u: b1 });
+      });
+      if (restC.length) notes = notes.filter(function (n) { var y = lineY(n.s - 1, Math.round(n.x)); return !restC.some(function (r) { return n.x >= r.a - 2 && n.x <= r.b + 2 && y >= r.t - sp * 0.3 && y <= r.u + sp * 0.3; }); });
+    }
     // bars → beats
     var outBars = [], fallback = 0, curTs = opt.ts || '4/4';
     var stemLens = [], stemLensUp = [];
