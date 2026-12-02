@@ -5432,8 +5432,10 @@ var LocalTab = (function () {
           // a stem is thin: the pixels beside it (outside the beam) are light at its middle
           // (a short stem with a thick double beam: look near its top too, above the beams)
           var thin = OFF.thin ? (!dark(cx - Math.max(2, Math.round(sp * 0.25)), Math.round(yy + (e - yy) * 0.35)) && !dark(cx + Math.max(2, Math.round(sp * 0.25)), Math.round(yy + (e - yy) * 0.35))) : [0.15, 0.3, 0.45].some(function (fq) { var my = Math.round(Math.min(e - 1, yy + sp * fq)), sd = Math.max(2, Math.round(sp * 0.25)); return !dark(cx - sd, my) && !dark(cx + sd, my); });
-          if (dbgOut) dbgOut.push([cx, yy, e, top, Math.round(len), thin]);
-          if (len >= sp * 0.9 && thin && (!best || len > best.len)) best = { x: cx, y0: top, y1: e, len: len };
+          if (dbgOut) dbgOut.push([cx, yy, e, top, Math.round(len), thin, ex - cx]);
+          // (a stem stands straight; a neighbour's flag curving down drifts sideways as it is followed)
+          var straight = OFF.stemstraight || Math.abs(ex - cx) <= Math.max(2, sp * 0.2);
+          if (len >= sp * 0.9 && thin && straight && (!best || len > best.len)) best = { x: cx, y0: top, y1: e, len: len };
           if (len >= sp * 0.9 || OFF.skip) break;
           yy = e; // just the bottom of a number reaching below the line: the stem may start a little lower
         }
