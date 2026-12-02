@@ -4953,7 +4953,7 @@ var LocalTab = (function () {
           var whole = readPiece(a0, b0), mean = parts.reduce(function (s2, q) { return s2 + q.score; }, 0) / Math.max(1, parts.length);
           if (whole && (whole.score >= mean - 0.02 || /[\(\)<>]/.test(parts.map(function (q) { return q.s; }).join('')) && whole.score > 0.7)) parts = [whole];
         }
-        parts.forEach(function (tk) { if (tk.score >= 0.55) toks.push(tk); if (tk.h <= sp * 0.58) humps.push([tk.a, tk.b]); });
+        parts.forEach(function (tk) { if (tk.score >= 0.55) toks.push(tk); else if (!OFF.xweakbr && tk.score >= 0.4 && /[<>()]/.test(tk.s) && tk.h >= sp * 0.8) tallRuns.push([tk.a, tk.b]); if (tk.h <= sp * 0.58) humps.push([tk.a, tk.b]); }); // (a faint half of a big X: try it as one)
       });
       // an X (or other character) cut in two at the line: read the pair as one if that matches better
       function readSpan(pa, pb) {
@@ -4999,24 +4999,29 @@ var LocalTab = (function () {
       var lyX = function (xx) { return lineY(i, xx); }, armDiag = null;
       var arms = function (xc, hw, dyc) {
         var ly = lyX(xc) + (dyc || 0), ok = 0, n = 0, hx = Math.min(hw || sp * 0.45, sp * 0.6), hy = Math.min(sp * 0.42, hx * 1.25);
-        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (dd) {
+        var armsOk = function (hy2) { var ok2 = 0; [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (dd) {
           var hit = 0, tot = 0;
           // along the arm, scaled to this X's own width (some fonts draw it narrow and tall)
-          for (var f = 0.3; f <= 0.81; f += 0.085) { tot++; var px = Math.round(xc + dd[0] * f * hx), py = Math.round(ly + dd[1] * f * hy); if (dark(px, py) || dark(px + 1, py) || dark(px - 1, py)) hit++; }
-          n++; if (hit >= tot * 0.8) ok++;
-        });
-        armDiag = [xc, ok, Math.round(ly), +hx.toFixed(1), +hy.toFixed(1)];
+          for (var f = 0.3; f <= 0.81; f += 0.085) { tot++; var px = Math.round(xc + dd[0] * f * hx), py = Math.round(ly + dd[1] * f * hy2); if (dark(px, py) || dark(px + 1, py) || dark(px - 1, py)) hit++; }
+          if (hit >= tot * 0.8) ok2++;
+        }); return ok2; };
+        ok = armsOk(hy); n = 4;
+        // (a big X as tall as the whole line space)
+        if (ok < 4 && !OFF.xtall && hx > sp * 0.45) { var ok3 = armsOk(Math.min(sp * 0.65, hx)); if (ok3 === 4) { ok = 4; hy = Math.min(sp * 0.65, hx); } }
+        armDiag = [xc, ok, Math.round(ly), +hx.toFixed(1), +hy.toFixed(1)]; if (opt.dbgArms && opt.dbgArmsAll) opt.dbgArms.push(armDiag.slice());
         if (ok < 4) return false;
         // not a number: the middle of each side (left/right of centre, on the line's band) is open
-        var open = 0; [-1, 1].forEach(function (sd) { var px = Math.round(xc + sd * sp * 0.4); if (!dark(px, Math.round(ly - sp * 0.12)) && !dark(px, Math.round(ly + sp * 0.12)) || !dark(px, Math.round(ly - sp * 0.3))) open++; });
-        armDiag.push('open', open);
+        var open = 0, lite = function (px, py) { return !dark(px, py) || (!OFF.xopenline && isLineRow(px, py)); }; [-1, 1].forEach(function (sd) { var px = Math.round(xc + sd * sp * 0.4); if (lite(px, Math.round(ly - sp * 0.12)) && lite(px, Math.round(ly + sp * 0.12)) || !dark(px, Math.round(ly - sp * 0.3))) open++; });
+        armDiag.push('open', open); if (opt.dbgArms && open < 1) opt.dbgArms.push(armDiag.slice());
         if (open < 1) return false;
         if (UP) return true; // (a stem runs up the middle)
         // no stem: the V above and below the crossing is open in the middle, and so are the sides at the crossing
         var vy = Math.max(sp * 0.3, hy * 0.85), lightAt = function (yy) { return !dark(xc, yy) || !dark(xc - 1, yy) || !dark(xc + 1, yy); };
         var vOpen = lightAt(Math.round(ly - vy)) && lightAt(Math.round(ly + vy));
         var sOpen = !dark(Math.round(xc - sp * 0.32), ly) && !dark(Math.round(xc + sp * 0.32), ly) || isLineRow(Math.round(xc - sp * 0.32), ly) && isLineRow(Math.round(xc + sp * 0.32), ly);
-        armDiag.push('v', vOpen, 's', sOpen);
+        // (a big X on a thick line: look at the sides out near the X's own tips)
+        if (!sOpen && !OFF.xside && hx > sp * 0.4) { var sx6 = Math.max(sp * 0.32, hx * 0.85); sOpen = isLineRow(Math.round(xc - sx6), ly) && isLineRow(Math.round(xc + sx6), ly); }
+        armDiag.push('v', vOpen, 's', sOpen); if (opt.dbgArms) opt.dbgArms.push(armDiag.slice());
         return vOpen && sOpen;
       };
       // characters → notes: digits close together are one number; ( ) ghost, < > harmonic
@@ -5117,7 +5122,7 @@ var LocalTab = (function () {
         tallRuns.forEach(function (r, k) { var nx = tallRuns[k + 1]; if (nx && nx[0] - r[1] <= sp * 0.35) cands.push([(r[1] + nx[0]) / 2, (nx[1] - r[0] + 1) / 2]); else if (!(k && r[0] - tallRuns[k - 1][1] <= sp * 0.35)) cands.push([(r[0] + r[1]) / 2, (r[1] - r[0] + 1) / 2]); });
         cands.forEach(function (cd) {
           var xc = cd[0], hw = cd[1];
-          if (hw < sp * 0.2 || hw > sp * 0.7) return;
+          if (hw < sp * 0.2 || hw > sp * (i > 0 && i < 5 ? (OFF.xcandw || 0.85) : 0.7)) return;
           if (notes.some(function (n) { return n.s === i + 1 && Math.abs(n.x - xc) < sp * 0.6; })) return;
           var hit = false, dyMax = Math.round(sp * 0.3); for (var dx = -2; dx <= 2 && !hit; dx++) for (var dyc = -dyMax; dyc <= dyMax && !hit; dyc++) if (arms(Math.round(xc + dx), hw, dyc)) hit = true; // the crossing can sit a little off the traced line
           if (opt.dbgRun) opt.dbgRun.push([i, Math.round(xc), 'xcand', hit, armDiag]);
@@ -5340,6 +5345,9 @@ var LocalTab = (function () {
               for (var xe = runA; xe < x2; xe++) if (!dark(xe, yEdge)) clear++;
               // (a short beam drawn between two stems inside the staff is no rest: a stem runs up or down from each end)
               var stemEnd = function (xs0, dir) { for (var k5 = -3; k5 <= 3; k5++) { var xs5 = xs0 + dir * k5, yc5 = Math.round(lineY(lb, xs5) - side * (tt + 1 + hmax / 2)), u5 = yc5, d5 = yc5; while (u5 > yc5 - sp * 2 && dark(xs5, u5 - 1)) u5--; while (d5 < yc5 + sp * 2 && dark(xs5, d5 + 1)) d5++; if (d5 - u5 + 1 >= sp * 1.1) return true; } return false; };
+              // (a slide or slur line running along a staff line for a while is no rest: it carries on past the block's ends)
+              var runsOn = function (xe, dir) { var hitN = 0, nK = Math.max(3, Math.round(sp * 0.5)); for (var k6 = 2; k6 <= nK + 1; k6++) { var xk = xe + dir * k6, lyk = lineY(lb, xk), got = false; for (var yk = Math.round(lyk - sp * 0.6); yk <= Math.round(lyk + sp * 0.6) && !got; yk++) if (Math.abs(yk - lyk) > tt && dark(xk, yk)) got = true; if (got) hitN++; } return hitN >= nK * 0.9; };
+              if (!OFF.blkrun && runsOn(runA, -1) && runsOn(x2 - 1, 1)) { runA = -1; hs = []; if (hh) { runA = x2; hs = [hh]; side = sd; } continue; }
               if (clear >= wb * 0.8 && !(!OFF.blkstem && stemEnd(runA, 1) && stemEnd(x2 - 1, -1))) out.push({ x: cxb, h: hmax / sp, a: runA, b: x2 - 1, units: side > 0 ? 8 : 16, block: true });
             }
             runA = -1; hs = [];
