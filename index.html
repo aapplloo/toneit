@@ -5041,6 +5041,9 @@ var LocalTab = (function () {
         if (!cur) cur = { a: tk.a, b: tk.b, d: [], ghost: false, harm: false, dead: false };
         cur.b = tk.b;
         if (/[TAB]/.test(tk.s)) { if (OFF.clefAny || tk.a <= X0 + sp * 2.2) clefX = Math.max(clefX, tk.b); return; } // only at the very start: a rest's zigzag can read as a letter too
+        // (a dead note's X right before a number on the same line is its own note: an X never starts a number)
+        if (/\d/.test(tk.s) && cur.dead && !cur.d.length && cur.a < tk.a && !OFF.xsplit) { cur.b = cur.xb != null ? cur.xb : tk.a - 1; flush(); cur = { a: tk.a, b: tk.b, d: [], ghost: false, harm: false, dead: false }; }
+        if (tk.s === 'X') cur.xb = tk.b;
         if (/\d/.test(tk.s)) cur.d.push(tk);
         else if (tk.s === '(' || tk.s === ')') cur.ghost = true;
         else if (tk.s === '<' || tk.s === '>') cur.harm = true;
@@ -5389,18 +5392,20 @@ var LocalTab = (function () {
             var u6 = +c7r.s;
             // a dot after the rest (dotted rest)
             if (!OFF.notrestdot) {
-              var dotR = false;
+              var dotR = false, seenD6 = {};
               for (var dx6 = pb6 + 2; dx6 <= pb6 + Math.round(nS * 1.0) && !dotR; dx6++) for (var dy6 = Math.round(nT); dy6 <= Math.round(nT + nS * 4) && !dotR; dy6++) {
-                if (!nclean(dx6, dy6)) continue;
+                if (!nclean(dx6, dy6) || seenD6[dx6 + ',' + dy6]) continue;
                 var st6 = [[dx6, dy6]], seen6 = {}, bx0 = dx6, bx1 = dx6, by0 = dy6, by1 = dy6, big6 = false; seen6[dx6 + ',' + dy6] = 1;
                 while (st6.length && !big6) { var p6 = st6.pop(); bx0 = Math.min(bx0, p6[0]); bx1 = Math.max(bx1, p6[0]); by0 = Math.min(by0, p6[1]); by1 = Math.max(by1, p6[1]); if (bx1 - bx0 > nS * 0.6 || by1 - by0 > nS * 0.6) big6 = true;
                   [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d9) { var qx = p6[0] + d9[0], qy = p6[1] + d9[1], k9 = qx + ',' + qy; if (!seen6[k9] && nclean(qx, qy)) { seen6[k9] = 1; st6.push([qx, qy]); } }); }
                 if (!big6 && bx1 - bx0 + 1 >= Math.max(2, nS * 0.2) && by1 - by0 + 1 >= Math.max(2, nS * 0.2)) dotR = true;
-                else { dx6 = Math.max(dx6, bx1); break; }
+                // (something bigger above or below in this column: look on down the column, the dot may be under it)
+                else if (!OFF.restdot2on) { dx6 = Math.max(dx6, bx1); break; }
+                else { Object.keys(seen6).forEach(function (k6) { seenD6[k6] = 1; }); }
               }
               if (dotR) u6 *= 1.5;
             }
-            mg.push({ x: cx6, h: (qb6 - qa6) / sp, a: a6, b: x6, units: u6, nota: true });
+            mg.push({ x: cx6, h: (qb6 - qa6) / sp, a: a6, b: x6, units: u6, nota: true, score: c7r.score });
           }
         }
         mg.sort(function (p2, q2) { return p2.x - q2.x; });
@@ -5603,7 +5608,7 @@ var LocalTab = (function () {
         var sx = OFF.slash ? -1 : slashStem(r);
         if (opt.dbgSlash) { var tops = []; for (var q2 = Math.round(r.a - sp * 0.4); q2 <= Math.round(r.b + sp * 0.4); q2++) if (stemTop[q2] < 1e8) tops.push([q2, Math.round(stemTop[q2]), Math.round(lineY(5, q2) - sp * 0.6)]); opt.dbgSlash.push({ x: Math.round(r.x), a: r.a, b: r.b, h: +r.h.toFixed(2), sx: sx, tops: tops.slice(0, 6) }); }
         if (sx >= 0) beats.push({ x: r.x, n: [], slash: true, stem: stemAt(sx) });
-        else beats.push({ x: r.x, n: [], rest: true, rh: r.h, ru: r.units });
+        else beats.push({ x: r.x, n: [], rest: true, rh: r.h, ru: r.units, rnota: r.nota, rsc: r.score });
       });
       if (!OFF.slash) slashXs.forEach(function (x5) { if (x5 > L0 && x5 < R0 && !beats.some(function (b) { return Math.abs(b.x - x5) < sp * 0.75; })) { var st5 = null; for (var d5 = -Math.round(sp * 0.5); d5 <= Math.round(sp * 0.2) && !st5; d5++) if (stemTop[Math.round(x5 + d5)] < lineY(5, Math.round(x5 + d5)) - sp * 0.6) st5 = stemAt(x5 + d5); beats.push({ x: x5, n: [], slash: true, stem: st5 }); } });
       beats.sort(function (p, q) { return p.x - q.x; });
@@ -5957,11 +5962,11 @@ var LocalTab = (function () {
         }
       });
       var q = bar.beats.map(function (b) {
-        if (b.rest) return b.ru && OFF.restfixon ? b.ru / 4 : null; // a rest whose shape read clearly keeps its own length
+        if (b.rest) return b.ru && (OFF.restfixon || (OFF.restfixnon && b.rnota && b.rsc >= (OFF.restfixs || 0.9))) ? b.ru / 4 : null; // a rest whose shape read clearly keeps its own length
         if (!b.stem) return null;
         return durOf(b, medStem, medUp);
       });
-      var typedRest = function (b) { return b.rest && b.ru && OFF.restfixon; };
+      var typedRest = function (b) { return b.rest && b.ru && (OFF.restfixon || (OFF.restfixnon && b.rnota && b.rsc >= (OFF.restfixs || 0.9))); };
       var sum = q.reduce(function (a2, v) { return a2 + (v || 0); }, 0);
       // a note drawn with no stem where the others have one is a half or whole note: let it take what the bar lacks
       var freeN = staffStems && !OFF.freeN ? bar.beats.map(function (b, j) { return !b.rest && b.n.length && q[j] == null; }) : bar.beats.map(function () { return false; });
