@@ -5713,13 +5713,13 @@ var LocalTab = (function () {
       // (and an up-stem's beams high above the staff: follow it up past the window's top)
       if (best && !OFF.notnstemup && best.y0 <= Math.round(yA) + 1) { var ylim2 = NT - NS * (OFF.notnstemupk || 6.5); while (best.y0 - 1 >= ylim2 && dark(best.x, best.y0 - 1)) best.y0--; }
       // the head(s) at the beat's own column: filled = thick runs, hollow = thin ring parts with a hole between
-      var hollow = false, filled = false, hy0 = 1e9, hy1 = -1, bxr;
+      var hollow = false, filled = false, hy0 = 1e9, hy1 = -1, bxr, fillRun = null;
       // (the head's centre can sit a little off the tab number's centre: look across a few columns)
       for (var ox = 0; ox <= Math.round(NS * 0.3); ox = ox > 0 ? -ox : -ox + Math.max(1, Math.round(NS * 0.1))) {
       bxr = Math.round(bx + ox);
       var rs = vruns(bxr, yA, yB);
       rs.forEach(function (r, k) {
-        var h = r[1] - r[0] + 1; if (ox === 0 && h >= NS * 0.65 && h <= NS * 4.5) { filled = true; hy0 = Math.min(hy0, r[0]); hy1 = Math.max(hy1, r[1]); }
+        var h = r[1] - r[0] + 1; if (ox === 0 && h >= NS * 0.65 && h <= NS * 4.5) { filled = true; hy0 = Math.min(hy0, r[0]); hy1 = Math.max(hy1, r[1]); if (!fillRun) fillRun = r; }
         var n2 = rs[k + 1]; if (!(n2 && h <= NS * 0.4 && n2[1] - n2[0] + 1 <= NS * 0.4 && n2[0] - r[1] - 1 >= NS * 0.3 && n2[0] - r[1] - 1 <= NS * 0.85)) return;
         // a real hole: clear a little to both sides, ring walls further out
         var ym = Math.round((r[1] + n2[0]) / 2), q1 = Math.round(NS * 0.2), q2 = Math.round(NS * 0.6), q3 = Math.round(NS * 0.85), wl = false, wr = false;
@@ -5749,7 +5749,7 @@ var LocalTab = (function () {
       // the heads' height range from a few columns around the beat (the beat may sit a little off the head's centre)
       if (hy1 < 0 && !OFF.notnhy) for (var ox2 = -Math.round(NS * 0.3); ox2 <= Math.round(NS * 0.3); ox2 += Math.max(1, Math.round(NS * 0.1))) {
         var cxh = Math.round(bx + ox2); if (best && Math.abs(cxh - best.x) <= 2) continue;
-        vruns(cxh, yA, yB).forEach(function (r) { var h = r[1] - r[0] + 1; if (h >= NS * 0.6 && h <= NS * 4.5) { filled = true; hy0 = Math.min(hy0, r[0]); hy1 = Math.max(hy1, r[1]); } });
+        vruns(cxh, yA, yB).forEach(function (r) { var h = r[1] - r[0] + 1; if (h >= NS * 0.6 && h <= NS * 4.5) { filled = true; hy0 = Math.min(hy0, r[0]); hy1 = Math.max(hy1, r[1]); if (!fillRun) fillRun = r; } });
       }
       if (!best) return hollow ? { d: 4, why: 'whole' } : null;
       // beams / flags: bands 0.3–0.8 line-space thick beside the stem, near one of its ends
@@ -5855,8 +5855,11 @@ var LocalTab = (function () {
           }
         });
       }
-      if (opt.dbgNotn) opt.dbgNotn.push({ bx: Math.round(bx), stem: [best.x, best.y0, best.y1], nTop: nTop, nBot: nBot, hollow: hollow, filled: filled, dot: dot, d: d, hy: [hy0, hy1], yB: Math.round(yB) });
-      return { d: d * (dot ? 1.5 : 1), stem: best, up: best.x > bx, nbLocal: nb, hollow: hollow, filled: filled, dot: dot, base: d, NS: NS };
+      // (an X head: two crossing strokes leave its box much emptier than a solid head's)
+      var xhead = false, xfrac = -1;
+      if (fillRun) { var ya5 = fillRun[0], yb5 = Math.min(fillRun[1], fillRun[0] + Math.round(NS * 0.9)), dk5 = 0, tt5 = 0; for (var xq5 = Math.round(bx - NS * 0.45); xq5 <= Math.round(bx + NS * 0.45); xq5++) for (var yq5 = ya5; yq5 <= yb5; yq5++) { tt5++; if (offHLine(xq5, yq5)) dk5++; } xhead = tt5 > 0 && dk5 < tt5 * (OFF.xheadf || 0.8); xfrac = tt5 ? +(dk5 / tt5).toFixed(2) : -1; }
+      if (opt.dbgNotn) opt.dbgNotn.push({ bx: Math.round(bx), stem: [best.x, best.y0, best.y1], nTop: nTop, nBot: nBot, hollow: hollow, filled: filled, xhead: xhead, xfrac: xfrac, fr: fillRun, dot: dot, d: d, hy: [hy0, hy1], yB: Math.round(yB) });
+      return { d: d * (dot ? 1.5 : 1), stem: best, up: best.x > bx, nbLocal: nb, hollow: hollow, filled: filled, xhead: xhead, dot: dot, base: d, NS: NS };
     }
     function barOut(bar, len) {
       if (!bar.beats.length) { if (opt.dbgNotn) opt.dbgNotn.push({ bar: Math.round(bar.L), qn: [len], empty: true }); return { ts: bar.ts, beats: [{ q: len, r: 1 }], empty: true }; }
@@ -6042,7 +6045,9 @@ var LocalTab = (function () {
       if (!OFF.halfsp && q.length >= 2 && q.every(function (v) { return v; }) && len - sum >= 0.49) {
         var nbh = bar.beats.length, gaps = bar.beats.map(function (b, j) { return (j < nbh - 1 ? bar.beats[j + 1].x : bar.R - sp * 0.3) - b.x; });
         var cand = [], ratios = [];
-        bar.beats.forEach(function (b, j) { var bm2 = b.stem && !b.stem.up ? beamsAt(b.stem) : null; if (!b.rest && q[j] === 1 && bm2 && !bm2.beams) cand.push(j); else if (q[j] <= 1 && gaps[j] > 0) ratios.push(gaps[j] / q[j]); });
+        // (a filled head right above in a notation staff marks a quarter: not a candidate)
+        var filledQ = function (b) { if (OFF.tabfilled || st.notTop == null) return false; var ni = notnImg(b.x); return !!(ni && ni.filled && !ni.hollow && !ni.xhead); };
+        bar.beats.forEach(function (b, j) { var bm2 = b.stem && !b.stem.up ? beamsAt(b.stem) : null; if (!b.rest && q[j] === 1 && bm2 && !bm2.beams && !filledQ(b)) cand.push(j); else if (q[j] <= 1 && gaps[j] > 0) ratios.push(gaps[j] / q[j]); });
         ratios.sort(function (a, b) { return a - b; });
         var pxq2 = ratios.length ? ratios[ratios.length >> 1] : (bar.R - bar.L) / len;
         if (opt.dbgHalf) opt.dbgHalf.push({ bi: opt.dbgBeats ? opt.dbgBeats.length : -1, L: Math.round(bar.L), cand: cand.map(function (j) { return [Math.round(bar.beats[j].x), +(gaps[j] / pxq2).toFixed(2)]; }), pxq: +pxq2.toFixed(1), nr: ratios.length });
