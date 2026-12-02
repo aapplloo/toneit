@@ -5599,7 +5599,15 @@ var LocalTab = (function () {
         else beats.push({ x: n.x, n: [n] });
       });
       // (with a notation staff right above, a stroke rising from a number is that staff's stem, not tab rhythm)
-      beats.forEach(function (b) { b.stem = stemAt(b.x) || (OFF.up || (st.notTop != null && !OFF.notup) ? null : stemUpAt(b)); if (b.stem) (b.stem.up ? stemLensUp : stemLens).push(effLen(b.stem)); });
+      // (some engravers draw the tab's own rhythm with stems rising from the numbers to beams inside the staff:
+      // under a notation staff take an up-stem only when it stays within the tab staff)
+      beats.forEach(function (b) {
+        var su = null;
+        if (!OFF.up) { if (st.notTop == null || OFF.notup) su = 1; else if (!OFF.notupin) su = 2; }
+        b.stem = stemAt(b.x) || (su ? stemUpAt(b) : null);
+        if (b.stem && b.stem.up && su === 2 && b.stem.y0 < lineY(0, Math.round(b.stem.x)) - sp * (OFF.notupk || 0.3)) b.stem = null;
+        if (b.stem) (b.stem.up ? stemLensUp : stemLens).push(effLen(b.stem));
+      });
       if (!restG) restG = findRests();
       var inRests = restG.filter(function (r) { return r.x > L0 + sp * 0.5 && r.x < R0 - sp * 0.3; });
       // a bar holding only one wide slanted sign in its middle, no numbers: the measure-repeat sign (%)
