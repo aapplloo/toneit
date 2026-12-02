@@ -3125,6 +3125,8 @@ var PdfTab = (function () {
     var cand = [], opts = [];
     bb.forEach(function (b, i) {
       if (ambigOnly ? !b.ambig : (b.rest || !b.stem || b.nl || b.fl || b.tup)) return;
+      // (a filled notehead right above in the notation staff: a quarter, not a half drawn like one)
+      if (!ambigOnly && b.filledHead && !(typeof window !== 'undefined' && window.__omrOff && window.__omrOff.pdffilled)) return;
       var o = b.dur === 1 ? [1, 1.5, 2, 3, 4] : b.dur === 1.5 ? [1.5, 3] : null;
       if (o) { cand.push(i); opts.push(o); }
     });
@@ -3210,6 +3212,11 @@ var PdfTab = (function () {
       if (g.c !== 0xE0A3 && g.c !== 0xE0A2 && g.c !== 0xE0A7 && g.c !== 0xE0A8) return; var gx = (g.x0 + g.x1) / 2, best = null;
       beats.forEach(function (b) { if (!b.notes.length) return; var dd = Math.abs(b.x - gx); if (!best || dd < best[0]) best = [dd, b]; });
       if (best && best[0] < sp * 1.2) best[1].hollow = g.c;
+    });
+    // filled noteheads straight above in the notation staff: that beat is a quarter or shorter
+    if (D.notn && D.stems.length) beats.forEach(function (b) {
+      if (!b.notes.length) return; var hs = D.notn.heads.filter(function (h) { return Math.abs(h.xc - b.x) < sp * 0.6; });
+      if (hs.length && hs.every(function (h) { return h.c === 0xE0A4; }) && !beats.some(function (b2) { return b2 !== b && b2.notes.length && hs.some(function (h) { return Math.abs(h.xc - b2.x) < Math.abs(h.xc - b.x); }); })) b.filledHead = true;
     });
     // durations (quarter = 1)
     beats.forEach(function (b) {
