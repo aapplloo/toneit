@@ -4934,6 +4934,14 @@ var LocalTab = (function () {
             // (and it runs on through the cut toward the line above, where a number would end)
             if (mxw <= Math.max(3, sp * 0.2) && slant >= sp * 0.15 && cutA[1] > 0) cl = { s: cl.s, score: 0.3, margin: 0, s2: cl.s2 };
           }
+          // a heavy round 0 (wider than the fonts' 0s): a closed ring around a hole in its very middle
+          if (!OFF.ring0 && cl.s === '0' && cl.score >= 0.4 && cl.score < 0.6 && w >= 6 && h >= 10) {
+            var hx = Math.round(pa + w / 2), hy = Math.round(qa + h / 2), hseen = {}, hst = [], hx0 = 1e9, hx1 = -1, hy0 = 1e9, hy1 = -1, leak = false;
+            if (ink(hx, hy) <= 0.5) { hst.push([hx, hy]); hseen[hx + ',' + hy] = 1; }
+            while (hst.length && !leak) { var hp = hst.pop(); if (hp[0] <= pa || hp[0] >= pb || hp[1] <= qa || hp[1] >= qb) { leak = true; break; } hx0 = Math.min(hx0, hp[0]); hx1 = Math.max(hx1, hp[0]); hy0 = Math.min(hy0, hp[1]); hy1 = Math.max(hy1, hp[1]);
+              [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dd) { var nx9 = hp[0] + dd[0], ny9 = hp[1] + dd[1], kk9 = nx9 + ',' + ny9; if (!hseen[kk9] && ink(nx9, ny9) <= 0.5) { hseen[kk9] = 1; hst.push([nx9, ny9]); } }); }
+            if (hst.length === 0 && !leak && hx1 >= 0 && hy1 - hy0 + 1 >= h * 0.4 && hx1 - hx0 + 1 >= w * 0.2 && Math.abs((hy0 + hy1) / 2 - (qa + qb) / 2) <= h * 0.15 && Math.abs((hx0 + hx1) / 2 - (pa + pb) / 2) <= w * 0.15) cl = { s: '0', score: 0.62, margin: 0.06, s2: cl.s2 };
+          }
           // a solid blot (where a thick beam meets a stem on the line) is no digit: every digit has white inside
           if (!OFF.solidtok && UP && /\d/.test(cl.s) && w >= sp * 0.35 && h >= sp * 0.45) { var inkN = 0; for (var sy9 = qa; sy9 <= qb; sy9++) for (var sx9 = pa; sx9 <= pb; sx9++) if (ink(sx9, sy9) > 0.5) inkN++; var holeN = 0; if (/[0689]/.test(cl.s) && !OFF.solidhole) for (sy9 = qa; sy9 <= qb; sy9++) { var l9 = -1, r9 = -1; for (sx9 = pa; sx9 <= pb; sx9++) if (ink(sx9, sy9) > 0.5) { if (l9 < 0) l9 = sx9; r9 = sx9; } if (l9 >= 0) for (sx9 = l9; sx9 <= r9; sx9++) if (ink(sx9, sy9) <= 0.5) holeN++; }
             if (inkN >= w * h * (OFF.solidk || 0.86) || (/[0689]/.test(cl.s) && !OFF.solidhole && holeN < w * h * 0.03)) cl = { s: cl.s, score: 0.3, margin: 0, s2: cl.s2 }; }
@@ -6085,6 +6093,13 @@ var LocalTab = (function () {
       var downStaff = !OFF.restup && stemLens.length >= 6 && stemLensUp.length * 4 <= stemLens.length;
       if (staffStems && !OFF.restglyph) bar.beats.forEach(function (b) {
         if ((b.stem && !(downStaff && b.stem.up)) || b.rest || b.slash || b.n.length !== 1) return;
+        // (a plain stem hanging from the number inside the staff — a half note with no beam — is no rest's height)
+        if (!OFF.rgstem) { var nS = b.n[0], hang = false, yS = Math.round(lineY(nS.s - 1, Math.round(b.x)) + sp * 0.55);
+          for (var xS = Math.round(b.x - sp * 0.35); xS <= Math.round(b.x + sp * 0.35) && !hang; xS++) { var yS2 = yS; while (yS2 < yS + sp * 0.9 && !dark(xS, yS2)) yS2++; var yE = yS2; while (yE < yS2 + sp * 3 && dark(xS, yE + 1)) yE++; if (!dark(xS, yS2) || yE - yS2 < sp * 1.0) continue;
+            var ym = Math.round((yS2 + Math.min(yE, yS2 + sp)) / 2), wS = 0; for (var xw = xS - Math.round(sp * 0.3); xw <= xS + Math.round(sp * 0.3); xw++) if (dark(xw, ym)) wS++;
+            var onL = false; for (var li9 = 0; li9 < 6; li9++) if (Math.abs(ym - lineY(li9, xS)) <= tt + 1) onL = true;
+            if (!onL && wS <= Math.max(3, sp * 0.25)) hang = true; }
+          if (hang) return; }
         var ext = inkExtent(b.x); b.ext = +(ext / sp).toFixed(2); if (ext >= sp * 1.15) {
           b.rest = true; b.rh = ext / sp; b.n = []; b.stem = null;
           // its own shape tells its length (a 16th rest's hooks read as a 7)
