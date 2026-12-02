@@ -4679,6 +4679,9 @@ var LocalTab = (function () {
         var s0 = rn[0]; while (rn[0] - 1 >= lim0 && any[rn[0] - 1] && s0 - (rn[0] - 1) <= ext) rn[0]--;
         // (opt-in) the slanted stroke of a 4 reaches further left, joined to the stem only by its bar lying on the line
         if (OFF.ext4on) { var s1 = rn[0]; while (rn[0] - 1 >= lim0 && any[rn[0] - 1] && dark(rn[0] - 1, lineY(i, rn[0] - 1)) && s1 - (rn[0] - 1) <= Math.round(sp * 0.35)) rn[0]--; }
+        // (a 4 whose bar lies on the line keeps only its upright as a both-sides run: its slanted stroke, ink above
+        // the line only, reaches further left)
+        if (!OFF.ext4b && rn[1] - s0 + 1 <= sp * (OFF.ext4bw || 0.25)) { var s2 = rn[0]; while (rn[0] - 1 >= lim0 && any[rn[0] - 1] && s0 - (rn[0] - 1) <= Math.round(sp * (OFF.ext4br || 0.5))) rn[0]--; if (opt.dbgRun) opt.dbgRun.push([i, 'ext4b', s0, s2, rn[0]]); }
         var e0 = rn[1]; while (rn[1] + 1 <= lim1 && any[rn[1] + 1] && rn[1] + 1 - e0 <= ext) rn[1]++;
       });
       // (two runs grown into each other are one character split where its stroke lies on the line: the bar of a 4)
