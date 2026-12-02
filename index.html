@@ -4810,12 +4810,13 @@ var LocalTab = (function () {
         }
         // (a big digit's foot or head poking just past the band, with nothing beyond it and no number on the next
         // line: it is still this digit)
-        if (!OFF.bandext && t >= (OFF.bandextt || 6) && yb3 - ya3 + 1 < sp * 0.97) {
+        if (!OFF.bandext && t >= (OFF.bandfoott || 5) && yb3 - ya3 + 1 < sp * 0.97) {
           var ya0 = ya3, yb0 = yb3;
           var rowAny = function (yr) { for (var xr = a0; xr <= b0; xr++) if (dark(xr, yr)) return true; return false; };
           var realCutB = Math.round(cutB[0]) !== Math.round(lyc + hb + 1);
-          if (yb3 >= yBotC - 1 && cutB[1] === 0 && i < 5) { var ye = yb3; while (ye < lyc + sp * 0.78 && rowAny(ye + 1)) ye++; if (!rowAny(ye + 1) && ye > yb3 && (!rowAny(ye + 2) || (realCutB && !OFF.bandcut && ye + 1 >= cutB[0] - 1))) yb3 = ye; }
-          if (ya3 <= yTopC + 1 && cutA[1] === 0 && i > 0) { var yt = ya3; while (yt > lyc - sp * 0.78 && rowAny(yt - 1)) yt--; if (!rowAny(yt - 1) && yt < ya3 && !rowAny(yt - 2)) ya3 = yt; }
+          var rowW2 = function (yr) { var c2 = 0; for (var xr = a0; xr <= b0; xr++) if (dark(xr, yr)) c2++; return c2; };
+          if (yb3 >= yBotC - 1 && cutB[1] === 0 && i < 5) { var ye = yb3, wMax = 0; while (ye < lyc + sp * 0.78 && rowAny(ye + 1)) { ye++; wMax = Math.max(wMax, rowW2(ye)); } if (!rowAny(ye + 1) && ye > yb3 && (!rowAny(ye + 2) || (realCutB && !OFF.bandcut && ye + 1 >= cutB[0] - 1)) && (t >= (OFF.bandextt || 6) || (!OFF.bandfoot && wMax >= (b0 - a0 + 1) * 0.55))) yb3 = ye; }
+          if (t >= (OFF.bandextt || 6) && ya3 <= yTopC + 1 && cutA[1] === 0 && i > 0) { var yt = ya3; while (yt > lyc - sp * 0.78 && rowAny(yt - 1)) yt--; if (!rowAny(yt - 1) && yt < ya3 && !rowAny(yt - 2)) ya3 = yt; }
           if (yb3 - ya3 + 1 >= sp * 0.97) { ya3 = ya0; yb3 = yb0; }
         }
         var hh = yb3 - ya3 + 1;
@@ -4949,12 +4950,19 @@ var LocalTab = (function () {
           }
           // a heavy round 0 (wider than the fonts' 0s): a closed ring around a hole in its very middle
           var ringOk = false;
-          if (cl.s === '0' && w >= 6 && h >= 10 && (!OFF.ring0 || !OFF.ring0w)) {
+          if ((cl.s === '0' || (!OFF.ring96 && (cl.s === '9' || cl.s === '6') && cl.score < 0.8)) && w >= 6 && h >= 10) {
             var hx = Math.round(pa + w / 2), hy = Math.round(qa + h / 2), hseen = {}, hst = [], hx0 = 1e9, hx1 = -1, hy0 = 1e9, hy1 = -1, leak = false;
             if (ink(hx, hy) <= 0.5) { hst.push([hx, hy]); hseen[hx + ',' + hy] = 1; }
             while (hst.length && !leak) { var hp = hst.pop(); if (hp[0] <= pa || hp[0] >= pb || hp[1] <= qa || hp[1] >= qb) { leak = true; break; } hx0 = Math.min(hx0, hp[0]); hx1 = Math.max(hx1, hp[0]); hy0 = Math.min(hy0, hp[1]); hy1 = Math.max(hy1, hp[1]);
               [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dd) { var nx9 = hp[0] + dd[0], ny9 = hp[1] + dd[1], kk9 = nx9 + ',' + ny9; if (!hseen[kk9] && ink(nx9, ny9) <= 0.5) { hseen[kk9] = 1; hst.push([nx9, ny9]); } }); }
             ringOk = hst.length === 0 && !leak && hx1 >= 0 && hy1 - hy0 + 1 >= h * 0.4 && hx1 - hx0 + 1 >= w * 0.2 && Math.abs((hy0 + hy1) / 2 - (qa + qb) / 2) <= h * 0.15 && Math.abs((hx0 + hx1) / 2 - (pa + pb) / 2) <= w * 0.15;
+            // (a heavy 0 read as 9 or 6: its hole sits dead in the middle, and its wall is closed on the side a 9/6 leaves open)
+            if (cl.s !== '0') {
+              var zoneR = function (fx0, fx1, fy0, fy1) { var c = 0, t2 = 0; for (var zy = Math.round(qa + h * fy0); zy <= Math.round(qa + h * fy1); zy++) for (var zx = Math.round(pa + w * fx0); zx <= Math.round(pa + w * fx1 - 1); zx++) { t2++; if (ink(zx, zy) > 0.5) c++; } return t2 ? c / t2 : 0; };
+              var cen = ringOk && hy1 - hy0 + 1 >= h * 0.35 && Math.abs((hy0 + hy1) / 2 - (qa + qb) / 2) <= h * 0.07;
+              if (cen && (cl.s === '9' ? zoneR(0, 0.25, 0.6, 0.8) : zoneR(0.75, 1, 0.2, 0.4)) >= 0.6) cl = { s: '0', score: Math.max(0.62, cl.score - 0.05), margin: 0.05, s2: cl.s };
+              ringOk = cl.s === '0' && ringOk;
+            }
             // a heavy round 0 (wider than the fonts' 0s): a closed ring around a hole in its very middle
             if (!OFF.ring0 && ringOk && cl.score >= 0.4 && cl.score < 0.6) cl = { s: '0', score: 0.62, margin: 0.06, s2: cl.s2 };
           }
