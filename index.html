@@ -5793,6 +5793,11 @@ var LocalTab = (function () {
       // a dot right of the head, between the lines (or on one)
       // a dot: a small round blob right of the heads, at their height
       var dot = false, hx = Math.round(bx + NS * 0.8);
+      // (no head found at the beat's column: look for the dot level with the stem's head end)
+      if (hy1 < 0 && !OFF.notndotend) {
+        var upE = !OFF.notnside && Math.abs(best.x - bx) >= NS * 0.15 ? best.x > bx : Math.abs(best.y0 - hyc) > Math.abs(best.y1 - hyc);
+        var hEnd = upE ? best.y1 : best.y0; hy0 = hEnd - NS * 0.5; hy1 = hEnd + NS * 0.5;
+      }
       if (hy1 >= 0) for (var dx = hx; dx <= hx + Math.round(NS * 1.1) && !dot; dx++) {
         if (Math.abs(dx - best.x) <= NS * 0.3) continue;
         vruns(dx, hy0 - NS * 0.6, hy1 + NS * 0.6).forEach(function (r) {
