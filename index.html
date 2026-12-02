@@ -4865,7 +4865,7 @@ var LocalTab = (function () {
               if (!OFF.onbar && cnt <= 1 && dark(cx, lyc)) { var u0 = lyc, u1 = lyc; while (u0 > lyc - sp * 0.3 && dark(cx, u0 - 1)) u0--; while (u1 < lyc + sp * 0.3 && dark(cx, u1 + 1)) u1++; if (u1 - u0 + 1 >= t + 2) cnt += u1 - u0 + 1; }
               if (cnt < bm) { bm = cnt; bx = cx; }
             }
-            if (bx > 0 && (bm <= 1 || w > hh * 1.05)) { np.push([pc[0], bx - (bm ? 0 : 1)]); np.push([bx + 1, pc[1]]); } else np.push(pc);
+            if (bx > 0 && (bm <= 1 || w > hh * 1.05)) { var lp = [pc[0], bx - (bm ? 0 : 1)], rp = [bx + 1, pc[1]]; lp.cutInk = rp.cutInk = bm; np.push(lp); np.push(rp); } else np.push(pc);
           });
           pieces = np;
         }
@@ -4976,7 +4976,15 @@ var LocalTab = (function () {
         if (pieces.length > 1) { // was splitting right? a wide X or a touching pair: keep whichever reads better
           var whole = readPiece(a0, b0), mean = parts.reduce(function (s2, q) { return s2 + q.score; }, 0) / Math.max(1, parts.length);
           // (a closed ring with a hole in its middle is one 0, however well its halves pass for 1s)
-          if (whole && (whole.score >= mean - 0.02 || /[\(\)<>]/.test(parts.map(function (q) { return q.s; }).join('')) && whole.score > 0.7 || (!OFF.ringwhole && whole.ring && whole.score >= 0.5 && parts.every(function (q) { return q.s === '1'; })))) parts = [whole];
+          // (two '1's cut apart where ink still joins them, from something that reads as another digit whole: that digit)
+          var joined1 = !OFF.join11 && t >= 5 && parts.length === 2 && parts.every(function (q) { return q.s === '1'; }) && pieces.some(function (pc) { return pc.cutInk > 1; }) && whole && /^[2-9]$/.test(whole.s) && whole.score >= (OFF.join11s || 0.45);
+          if (joined1) { // (columns holding only the staff line at the sides are no part of it: read it again without them)
+            var offInk = function (xc) { var c = 0; for (var yq = ya3; yq <= yb3; yq++) if (Math.abs(yq - lyc) > tt + 1 && dark(xc, yq)) c++; return c; };
+            var ta = a0, tb = b0; while (ta < tb && offInk(ta) <= 1) ta++; while (tb > ta && offInk(tb) <= 1) tb--;
+            if (ta > a0 || tb < b0) { var w2 = readPiece(ta, tb); if (w2 && w2.s === whole.s && w2.score > whole.score) whole = w2; }
+            if (whole.score < 0.55) whole = { a: whole.a, b: whole.b, s: whole.s, score: 0.56, margin: whole.margin, s2: whole.s2, h: whole.h, ring: whole.ring };
+          }
+          if (whole && (joined1 || whole.score >= mean - 0.02 || /[\(\)<>]/.test(parts.map(function (q) { return q.s; }).join('')) && whole.score > 0.7 || (!OFF.ringwhole && whole.ring && whole.score >= 0.5 && parts.every(function (q) { return q.s === '1'; })))) parts = [whole];
         }
         parts.forEach(function (tk) { if (tk.score >= 0.55) toks.push(tk); else if (!OFF.xweakbr && tk.score >= 0.4 && /[<>()]/.test(tk.s) && tk.h >= sp * 0.8) tallRuns.push([tk.a, tk.b]); if (tk.h <= sp * 0.58) humps.push([tk.a, tk.b]); }); // (a faint half of a big X: try it as one)
       });
@@ -5314,6 +5322,30 @@ var LocalTab = (function () {
     usedG.forEach(function (o) { if (o.a < barX[0] + sp * 7) startX = Math.max(startX, o.b); });
     // signs right at the start belong to the clef (a rest further on, after the clef, stays a rest)
     overG.forEach(function (o) { if (o.a < barX[0] + sp * 3.5 && (OFF.rest0 || clefX <= 0 || o.a <= clefX + sp * 0.6 || o === tsG[0])) { usedG.push(o); startX = Math.max(startX, o.b); } });
+    // common time 'C' (or cut time) standing after the clef, before any number: the time signature, not a rest
+    if (!OFF.commonC && t >= 5) (function () {
+      var firstN = notes.filter(function (n) { return n.x > startX; }).sort(function (p2, q2) { return p2.x - q2.x; })[0];
+      var xa = Math.round(startX + sp * 0.3), xb = Math.round(Math.min(firstN ? firstN.x - sp * 0.6 : X1, startX + sp * 12, barX[1] || X1));
+      var seenC2 = {}, yMid = Math.round((lineY(2, xa) + lineY(3, xa)) / 2); if (opt.dbgRests) opt.dbgRests.push(['cC0', xa, xb, yMid, Math.round(startX)]);
+      for (var xc = xa; xc <= xb; xc++) {
+        if (!dark(xc, yMid) || linePx2(xc, yMid) || seenC2[xc + ',' + yMid]) continue;
+        var st2 = [[xc, yMid]], cp2 = {}, n2 = 0, ax0 = xc, ax1 = xc, ay0 = yMid, ay1 = yMid, big2 = false; cp2[xc + ',' + yMid] = 1;
+        while (st2.length && !big2) { var pq = st2.pop(); n2++; ax0 = Math.min(ax0, pq[0]); ax1 = Math.max(ax1, pq[0]); ay0 = Math.min(ay0, pq[1]); ay1 = Math.max(ay1, pq[1]); if (ax1 - ax0 > sp * 2 || ay1 - ay0 > sp * 3) big2 = true;
+          [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].forEach(function (dd) { var qx = pq[0] + dd[0], qy = pq[1] + dd[1], kq = qx + ',' + qy; if (!cp2[kq] && dark(qx, qy) && !linePx2(qx, qy)) { cp2[kq] = 1; st2.push([qx, qy]); } }); }
+        Object.keys(cp2).forEach(function (k2) { seenC2[k2] = 1; });
+        var wC = ax1 - ax0 + 1, hC = ay1 - ay0 + 1;
+        if (opt.dbgRests) opt.dbgRests.push(['cC', xa, xb, ax0, ax1, ay0, ay1, big2]);
+        if (big2 || hC < sp * 1.3 || hC > sp * 2.6 || wC < sp * 0.6 || wC > sp * 1.7) continue;
+        // a C: closed on the left, open on the right at its middle, reaching right at its top and bottom
+        var rightAt = function (yy) { var r = -1; for (var xx = ax0; xx <= ax1; xx++) if (cp2[xx + ',' + yy]) r = xx; return r; };
+        var leftAt = function (yy) { for (var xx = ax0; xx <= ax1; xx++) if (cp2[xx + ',' + yy]) return xx; return -1; };
+        var midR = -1, midL = 1e9; for (var yy2 = Math.round(ay0 + hC * 0.4); yy2 <= Math.round(ay0 + hC * 0.6); yy2++) { midR = Math.max(midR, rightAt(yy2)); var l2 = leftAt(yy2); if (l2 >= 0) midL = Math.min(midL, l2); }
+        var topR = -1; for (yy2 = ay0; yy2 <= Math.round(ay0 + hC * 0.25); yy2++) topR = Math.max(topR, rightAt(yy2));
+        var botR = -1; for (yy2 = Math.round(ay1 - hC * 0.25); yy2 <= ay1; yy2++) botR = Math.max(botR, rightAt(yy2));
+        if (opt.dbgRests) opt.dbgRests.push(['commonC?', ax0, ax1, ay0, ay1, midL, midR, topR, botR]);
+        if (midL <= ax0 + wC * 0.25 && midR >= 0 && midR <= ax0 + wC * 0.68 && topR >= ax0 + wC * 0.75 && botR >= ax0 + wC * 0.6 && topR >= midR + 2 && botR >= midR) { startX = Math.max(startX, Math.round(ax1 + sp * 0.9)); if (!ts[0]) ts[0] = '4/4'; return; }
+      }
+    })();
     var restG = null;
 
     // which rest it is, from its shape (quarter zigzag, 8th/16th hooks), and a dot after it
@@ -5376,14 +5408,16 @@ var LocalTab = (function () {
           if (hh && (runA < 0 || sd === side)) { if (runA < 0) { runA = x2; hs = []; side = sd; } hs.push(hh); continue; }
           if (runA >= 0) {
             var wb = x2 - runA, hmin = Math.min.apply(null, hs), hmax = Math.max.apply(null, hs), cxb = runA + wb / 2;
-            if (wb >= sp * 0.5 && wb <= sp * 1.3 && hmax - hmin <= Math.max(2, sp * 0.12) && !notes.some(function (n) { return Math.abs(n.x - cxb) < sp * 0.75; })) {
+            if (opt.dbgBlk && wb >= 3) opt.dbgBlk.push([lb, runA, x2, side, hmin, hmax]);
+            if (wb >= sp * 0.5 && wb <= sp * (OFF.blkW || 1.6) && hmax - hmin <= Math.max(2, sp * 0.12) && !notes.some(function (n) { return Math.abs(n.x - cxb) < sp * (wb > sp * 1.3 ? 2.5 : 0.75); })) {
               // nothing standing on it or under it (a digit's body is not a flat solid block)
               var yEdge = side > 0 ? Math.round(lineY(lb, cxb) - tt - 1 - hmax - 2) : Math.round(lineY(lb, cxb) + tt + 1 + hmax + 2), clear = 0;
               for (var xe = runA; xe < x2; xe++) if (!dark(xe, yEdge)) clear++;
               // (a short beam drawn between two stems inside the staff is no rest: a stem runs up or down from each end)
               var stemEnd = function (xs0, dir) { for (var k5 = -3; k5 <= 3; k5++) { var xs5 = xs0 + dir * k5, yc5 = Math.round(lineY(lb, xs5) - side * (tt + 1 + hmax / 2)), u5 = yc5, d5 = yc5; while (u5 > yc5 - sp * 2 && dark(xs5, u5 - 1)) u5--; while (d5 < yc5 + sp * 2 && dark(xs5, d5 + 1)) d5++; if (d5 - u5 + 1 >= sp * 1.1) return true; } return false; };
               // (a slide or slur line running along a staff line for a while is no rest: it carries on past the block's ends)
-              var runsOn = function (xe, dir) { var hitN = 0, nK = Math.max(3, Math.round(sp * 0.5)); for (var k6 = 2; k6 <= nK + 1; k6++) { var xk = xe + dir * k6, lyk = lineY(lb, xk), got = false; for (var yk = Math.round(lyk - sp * 0.6); yk <= Math.round(lyk + sp * 0.6) && !got; yk++) if (Math.abs(yk - lyk) > tt && dark(xk, yk)) got = true; if (got) hitN++; } return hitN >= nK * 0.9; };
+              var lonely = !notes.some(function (n) { return Math.abs(n.x - cxb) < sp * 2.5; });
+              var runsOn = function (xe, dir) { var hitN = 0, nK = Math.max(3, Math.round(sp * 0.5)); for (var k6 = 2; k6 <= nK + 1; k6++) { var xk = xe + dir * k6, lyk = lineY(lb, xk), got = false; for (var yk = Math.round(lyk - sp * 0.6); yk <= Math.round(lyk + sp * 0.6) && !got; yk++) if (Math.abs(yk - lyk) > tt && dark(xk, yk) && (OFF.blkrunlp || !lonely || !linePx2(xk, yk))) got = true; if (got) hitN++; } return hitN >= nK * 0.9; };
               if (!OFF.blkrun && runsOn(runA, -1) && runsOn(x2 - 1, 1)) { runA = -1; hs = []; if (hh) { runA = x2; hs = [hh]; side = sd; } continue; }
               if (clear >= wb * 0.8 && !(!OFF.blkstem && stemEnd(runA, 1) && stemEnd(x2 - 1, -1))) out.push({ x: cxb, h: hmax / sp, a: runA, b: x2 - 1, units: side > 0 ? 8 : 16, block: true });
             }
@@ -5857,7 +5891,7 @@ var LocalTab = (function () {
       // a bar holding only one wide slanted sign in its middle, no numbers: the measure-repeat sign (%)
       // (its dots can come apart from the stroke: take everything near the middle together)
       var rpA = Math.min.apply(null, inRests.map(function (r) { return r.a; })), rpB = Math.max.apply(null, inRests.map(function (r) { return r.b; }));
-      var rpt = !inBar.length && inRests.length >= 1 && inRests.length <= 3 && rpB - rpA + 1 >= sp * 0.9 && rpB - rpA < sp * 2.2 && Math.abs((rpA + rpB) / 2 - (L0 + R0) / 2) < (R0 - L0) * 0.2;
+      var rpt = !inBar.length && inRests.length >= 1 && inRests.length <= 3 && (OFF.rptblk || !inRests.some(function (r) { return r.block; })) && rpB - rpA + 1 >= sp * 0.9 && rpB - rpA < sp * 2.2 && Math.abs((rpA + rpB) / 2 - (L0 + R0) / 2) < (R0 - L0) * 0.2;
       if (opt.dbgRests) opt.dbgRests.push(['bar', Math.round(L0), Math.round(R0), inRests.map(function (r) { return Math.round(r.x); }), rpt]);
       if (!rpt) inRests.forEach(function (r) {
         // rhythm slash: a slanted stroke in the middle of the staff with a stem running down out of it — strum the
