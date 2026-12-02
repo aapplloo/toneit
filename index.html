@@ -3000,7 +3000,8 @@ var PdfTab = (function () {
       var raw = t.s.replace(/\s+$/, ''), str = raw.replace(/^\s+/, ''); if (!/^[0-9xX()<> ]+$/.test(str) || !str.trim()) return;
       var s = Math.round((t.yc - top) / sp) + 1; if (s < 1 || s > 6) return;
       if (Math.abs(t.yc - (top + (s - 1) * sp)) > sp * 0.5) return;
-      var lead = raw.length - str.length, cw = (t.x1 - t.x0) / Math.max(1, raw.length);
+      // (the item's width covers its trailing spaces too: share it over all its characters)
+      var lead = raw.length - str.length, cw = (t.x1 - t.x0) / Math.max(1, OFF.pdftrail ? raw.length : t.s.length);
       if (!/\s/.test(str) || OFF.pdfsplit) {
         for (var i = 0; i < str.length; i++) { if (str[i] === ' ') continue; toks.push({ s: s, txt: str[i], x0: t.x0 + (i + lead) * cw, x1: t.x0 + (i + lead + 1) * cw, gapBefore: i > 0 && str[i - 1] === ' ' }); }
         return;
@@ -3102,7 +3103,11 @@ var PdfTab = (function () {
       var mX0 = sx0.length ? Math.min.apply(null, sx0) : 0, mX1 = sx1.length ? Math.max.apply(null, sx1) : 0;
       if (!OFF2.pdfstub) cb = cb.filter(function (bm) { return !(Math.abs(bm.x0 - st2.x) < 1.5 && bm.x0 > mX0 + 0.5) && !(Math.abs(bm.x1 - st2.x) < 1.5 && bm.x1 < mX1 - 0.5); });
       // beam levels: distinct beams crossing the stem (centres apart by more than half a beam)
-      var cys = []; cb.forEach(function (bm) { var yr = beamAt(bm, Math.max(bm.x0, Math.min(bm.x1, st2.x))); if (yr[1] >= st2.y0 - ns * 0.6 && yr[0] <= st2.y1 + ns * 0.6) cys.push((yr[0] + yr[1]) / 2); });
+      // (beams sit at the stem's far end from its heads: a beam crossing the stem among the heads belongs to a
+      // neighbour's stem drawn on the same line)
+      var hy0 = Math.min.apply(null, grp.map(function (h) { return h.y; })), hy1 = Math.max.apply(null, grp.map(function (h) { return h.y; })), midH = (hy0 + hy1) / 2;
+      var farE = Math.abs(midH - st2.y0) > Math.abs(midH - st2.y1) ? st2.y0 : st2.y1;
+      var cys = []; cb.forEach(function (bm) { var yr = beamAt(bm, Math.max(bm.x0, Math.min(bm.x1, st2.x))); if (yr[1] >= st2.y0 - ns * 0.6 && yr[0] <= st2.y1 + ns * 0.6) { var c9 = (yr[0] + yr[1]) / 2; if (OFF2.pdfbfar || !(c9 > hy0 - ns * 0.5 && c9 < hy1 + ns * 0.5 && Math.abs(c9 - farE) > Math.abs(c9 - midH))) cys.push(c9); } });
       cys.sort(function (a, b) { return a - b; }); var lv = {}, lastC = -1e9, nlv = 0; cys.forEach(function (c) { if (c - lastC > ns * 0.35) { nlv++; lv[nlv] = 1; } lastC = c; });
       var nl = Object.keys(lv).length, fl = N.flags.filter(function (f) { return Math.abs(f.x0 - st2.x) < ns * 0.8 && f.y > st2.y0 - ns && f.y < st2.y1 + ns * 2; })[0];
       d = nl ? 0.5 / Math.pow(2, nl - 1) : fl ? FLAG[fl.c] : 1;
