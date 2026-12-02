@@ -4737,12 +4737,15 @@ var LocalTab = (function () {
         // ...and only against a digit-sized blob on that neighbouring line (not a bend arrow or slur passing by)
         // (a 1 is only a stroke wide: a narrow blob counts when it stands above and below that line)
         function digitNear(yc) {
-          var cols = 0, upC = 0, dnC = 0; for (var xr = a0; xr <= b0; xr++) { var hit = false; for (var yr = Math.round(yc - sp * 0.3); yr <= Math.round(yc + sp * 0.3); yr++) if (Math.abs(yr - yc) > tt && dark(xr, yr)) { hit = true; if (yr < yc) upC = 1; else dnC = 1; } if (hit) cols++; }
-          if (cols >= Math.max(3, sp * 0.3)) return true;
+          // (a pixel of the neighbouring staff line itself is no digit, even where the fitted line sits a little off a thick line)
+          var lmN = 2 * tt + 3, offL = function (xr, yr) { if (!dark(xr, yr)) return false; if (Math.abs(yr - yc) <= tt) return false; if (OFF.nearline || t < 5 || Math.abs(yr - yc) > tt + 3) return true; var u = yr, d = yr; while (u > yr - lmN - 1 && dark(xr, u - 1)) u--; while (d < yr + lmN + 1 && dark(xr, d + 1)) d++; return d - u + 1 > lmN || (u > yc + tt + 3 || d < yc - tt - 3); };
+          var cols = 0, upC = 0, dnC = 0; for (var xr = a0; xr <= b0; xr++) { var hit = false; for (var yr = Math.round(yc - sp * 0.3); yr <= Math.round(yc + sp * 0.3); yr++) if (offL(xr, yr)) { hit = true; if (yr < yc) upC = 1; else dnC = 1; } if (hit) cols++; }
+          // (only this glyph's own overhang reaching in from our side is no neighbour: a digit there straddles its line)
+          if (cols >= Math.max(3, sp * 0.3) && (OFF.nearboth || t < 5 || (upC && dnC) || !(yc > lyc ? upC : dnC))) return true;
           // this glyph is a narrow 1: look at the neighbour's own width around it
           if (!OFF.nearW && b0 - a0 + 1 < sp * 0.3) {
             var colsW = 0, pad = Math.round(sp * 0.25);
-            for (xr = a0 - pad; xr <= b0 + pad; xr++) { for (yr = Math.round(yc - sp * 0.3); yr <= Math.round(yc + sp * 0.3); yr++) if (Math.abs(yr - yc) > tt && dark(xr, yr)) { colsW++; break; } }
+            for (xr = a0 - pad; xr <= b0 + pad; xr++) { for (yr = Math.round(yc - sp * 0.3); yr <= Math.round(yc + sp * 0.3); yr++) if (offL(xr, yr)) { colsW++; break; } }
             if (colsW >= Math.max(3, sp * 0.35)) return true;
           }
           if (OFF.near1 || !(cols >= Math.max(2, sp * 0.1) && upC && dnC)) return false;
@@ -4805,6 +4808,15 @@ var LocalTab = (function () {
           var upC = a0 - graceB <= 2; for (var xg = a0; xg <= b0 && !upC; xg++) if (cont(xg, yTopC - sp * (OFF.gracetopk || 0.3), OFF.gracethru ? yTopC : yBotC)) upC = true;
           if (upC) { graceB = b0; if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, 'gracetop']); return; }
         }
+        // (a big digit's foot or head poking just past the band, with nothing beyond it and no number on the next
+        // line: it is still this digit)
+        if (!OFF.bandext && t >= (OFF.bandextt || 6) && yb3 - ya3 + 1 < sp * 0.97) {
+          var ya0 = ya3, yb0 = yb3;
+          var rowAny = function (yr) { for (var xr = a0; xr <= b0; xr++) if (dark(xr, yr)) return true; return false; };
+          if (yb3 >= yBotC - 1 && cutB[1] === 0 && i < 5) { var ye = yb3; while (ye < lyc + sp * 0.78 && rowAny(ye + 1)) ye++; if (!rowAny(ye + 1) && ye > yb3 && !rowAny(ye + 2)) yb3 = ye; }
+          if (ya3 <= yTopC + 1 && cutA[1] === 0 && i > 0) { var yt = ya3; while (yt > lyc - sp * 0.78 && rowAny(yt - 1)) yt--; if (!rowAny(yt - 1) && yt < ya3 && !rowAny(yt - 2)) ya3 = yt; }
+          if (yb3 - ya3 + 1 >= sp * 0.97) { ya3 = ya0; yb3 = yb0; }
+        }
         var hh = yb3 - ya3 + 1;
         // too tall for a number, but split by a blank row: the part across the line is the number, the rest is a
         // separate thing above or below it (the stem under the lowest note of a big chord)
@@ -4816,7 +4828,7 @@ var LocalTab = (function () {
           if (hh > sp * 0.97 || edgeT) for (yy = Math.round(lyc - sp * 0.25); yy > ya3; yy--) if (Math.abs(yy - lyc) > tt && !rcg(yy)) { ya3 = yy + 1; break; }
           hh = yb3 - ya3 + 1;
         }
-        if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, 'ext', Math.round(lyc), Math.round(cutA[0]), cutA[1], Math.round(yTopC), ya3, yb3]);
+        if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, 'ext', Math.round(lyc), Math.round(cutA[0]), cutA[1], Math.round(yTopC), ya3, yb3, 'B', Math.round(cutB[0]), cutB[1], Math.round(yBotC)]);
         // a solid little block on a line is a whole/half rest, not a number (an 8 has holes)
         if (!OFF.block && hh <= sp * 0.55 && b0 - a0 + 1 >= sp * 0.35 && b0 - a0 + 1 <= sp * 1.0) {
           var fillN = 0, fillT = 0; for (xx = a0; xx <= b0; xx++) for (yy = ya3; yy <= yb3; yy++) { fillT++; if (dark(xx, yy)) fillN++; }
@@ -5271,7 +5283,9 @@ var LocalTab = (function () {
       return false;
     };
     overG.forEach(function (o) { o.beamEnd = beamEnd(o); });
-    notes = notes.filter(function (n) { return !overG.some(function (o) { return n.x >= o.a - 1 && n.x <= o.b + 1 && (!(OFF.thinoverOn || UP) || Object.keys(o.lines).length > 1 || o.lines[n.s - 1] || (o.b - o.a + 1 > sp * 0.6 && !o.beamEnd)); }) && !(clefX > 0 && n.x <= clefX + sp * 0.3 && n.x < barX[0] + sp * 4); });
+    // (a short sign over two or three lines low in the staff — a beam stub — does not reach a number lines away)
+    var farLine = function (o, n) { if (OFF.overfar) return false; var ks = Object.keys(o.lines).map(Number); if (ks.length > 3) return false; var lo = Math.min.apply(null, ks), hi = Math.max.apply(null, ks); return n.s - 1 < lo - 1 || n.s - 1 > hi + 1; };
+    notes = notes.filter(function (n) { return !overG.some(function (o) { return n.x >= o.a - 1 && n.x <= o.b + 1 && !farLine(o, n) && (!(OFF.thinoverOn || UP) || Object.keys(o.lines).length > 1 || o.lines[n.s - 1] || (o.b - o.a + 1 > sp * 0.6 && !o.beamEnd)); }) && !(clefX > 0 && n.x <= clefX + sp * 0.3 && n.x < barX[0] + sp * 4); });
     var startX = barX[0];
     if (clefX > 0 && clefX < barX[0] + sp * 4) startX = clefX;
     usedG.forEach(function (o) { if (o.a < barX[0] + sp * 7) startX = Math.max(startX, o.b); });
