@@ -5641,9 +5641,10 @@ var LocalTab = (function () {
         // thin along its length (away from lines and beams): sample a few heights
         var thinOk = 0, tot = 0;
         // thin along the lower half (the beams sit at the far end)
-        for (var f = 0.2; f <= 0.56; f += 0.175) { var my = Math.round(ys - len * f); if (isLineRow(cx, my)) continue; tot++; if (!dark(cx - side, my) || !dark(cx + side, my)) thinOk++; }
+        for (var f = 0.2; f <= 0.56; f += 0.175) { var my = Math.round(ys - len * f); if (isLineRow(cx, my) || (!OFF.upthinlp && (linePx2(cx - side, my) || linePx2(cx + side, my)))) continue; tot++; if (!dark(cx - side, my) || !dark(cx + side, my)) thinOk++; }
+        if (opt.dbgUA) opt.dbgUA.push([Math.round(b.x), cx, ys, e, len, thinOk, tot]);
         if (tot && thinOk < (UP ? 1 : tot)) continue; // one sample may land in the beams (inside a beamed group, two)
-        if (!best || len > best.len) best = { x: cx, y0: e, y1: ys, len: len, up: true, bot: bot };
+        if (!best || len > best.len) best = { x: cx, y0: e, y1: ys, len: len, up: true, bot: bot, nX: b.x, top: top };
       }
       return best;
     }
@@ -5670,7 +5671,7 @@ var LocalTab = (function () {
         if (opt.dbgDI) opt.dbgDI.push([Math.round(b.x), cx, ys, e, len, ex, Math.round(yEnd5)]);
         if (ys < 0 || Math.abs(ex - cx) > Math.max(2, sp * 0.2)) continue;
         // it ends inside the staff (one reaching on below the bottom line is an ordinary stem)
-        if (e > yEnd5 + sp * 0.35) continue;
+        if (e > yEnd5 + sp * (OFF.downinEnd || 0.75)) continue;
         var thinOk = 0, tot = 0;
         for (var f = 0.15; f <= 0.5; f += 0.175) { var my = Math.round(ys + len * f); if (isLineRow(cx, my) || linePx2(cx - side, my) || linePx2(cx + side, my)) continue; tot++; if (!dark(cx - side, my) && !dark(cx + side, my)) thinOk++; }
         if (opt.dbgDI) opt.dbgDI.push([Math.round(b.x), cx, 'thin', thinOk, tot]);
@@ -5702,7 +5703,24 @@ var LocalTab = (function () {
           [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dd) { var q = [p[0] + dd[0], p[1] + dd[1]], k2 = q[0] + ',' + q[1]; if (!seen[k2] && dark(q[0], q[1]) && !isLineRow(q[0], q[1])) { seen[k2] = 1; st.push(q); } }); }
         if (!big && n >= Math.max(3, sp * sp * 0.02)) dot = true;
       }
-      return { beams: Math.min(3, Math.max(side(counts.slice(0, 3)), side(counts.slice(3)))), dot: false && dot }; // a dot under a note with its stem up is staccato
+      // an augmentation dot stands right of the top number, level with its upper half (not under another number: staccato)
+      var adot = false;
+      if (!OFF.updot && sm.nX != null) {
+        var nYt = lineY(sm.top, Math.round(sm.nX)), seenD = {};
+        for (var cxd = Math.round(sm.nX + sp * 0.3); cxd <= Math.round(sm.nX + sp * 1.0) && !adot; cxd++) for (var cyd = Math.round(nYt - sp * 0.65); cyd <= Math.round(nYt - sp * 0.05) && !adot; cyd++) {
+          if (!dark(cxd, cyd) || seenD[cxd + ',' + cyd] || linePx2(cxd, cyd)) continue;
+          var sd = [[cxd, cyd]], nd = 0, dx0 = cxd, dx1 = cxd, dy0 = cyd, dy1 = cyd, bigd = false; seenD[cxd + ',' + cyd] = 1;
+          while (sd.length && !bigd) { var pd = sd.pop(); nd++; dx0 = Math.min(dx0, pd[0]); dx1 = Math.max(dx1, pd[0]); dy0 = Math.min(dy0, pd[1]); dy1 = Math.max(dy1, pd[1]); if (dx1 - dx0 > sp * 0.6 || dy1 - dy0 > sp * 0.6) bigd = true;
+            [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dd) { var q = [pd[0] + dd[0], pd[1] + dd[1]], k4 = q[0] + ',' + q[1]; if (!seenD[k4] && dark(q[0], q[1]) && !linePx2(q[0], q[1])) { seenD[k4] = 1; sd.push(q); } }); }
+          if (bigd || nd < Math.max(3, sp * sp * 0.02)) continue;
+          // round-ish, and no number standing right above it or right on it
+          var dcx = (dx0 + dx1) / 2, dcy = (dy0 + dy1) / 2;
+          if (Math.abs((dx1 - dx0) - (dy1 - dy0)) > sp * 0.25) continue;
+          if (notes.some(function (n) { var ny = lineY(n.s - 1, Math.round(n.x)); return Math.abs(n.x - dcx) < sp * 0.45 && ny <= dcy + sp * 0.3 && ny >= dcy - sp * 1.3; })) continue;
+          adot = true;
+        }
+      }
+      return { beams: Math.min(3, Math.max(side(counts.slice(0, 3)), side(counts.slice(3)))), dot: adot }; // a dot under a note with its stem up is staccato
     }
     // a stem's length below the staff (some engravers start every stem at the top note, inside the staff: only
     // the part under the bottom line tells a half from a quarter)
@@ -5796,7 +5814,9 @@ var LocalTab = (function () {
         var su = null;
         if (!OFF.up) { if (st.notTop == null || OFF.notup) su = 1; else if (!OFF.notupin) su = 2; }
         b.stem = stemAt(b.x) || (su ? stemUpAt(b) : null);
-        if (b.stem && b.stem.up && su === 2 && b.stem.y0 < lineY(0, Math.round(b.stem.x)) - sp * (OFF.notupk || 0.3)) b.stem = null;
+        // (a stem rising to beams just above the tab, well clear of the notation staff's bottom, is the tab's own)
+        var notBot = st.notTop != null && st.notSp > 0 ? st.notTop + st.notSp * 4 : null;
+        if (b.stem && b.stem.up && su === 2 && b.stem.y0 < lineY(0, Math.round(b.stem.x)) - sp * (OFF.notupk || 0.3) && !(!OFF.notupfar && notBot != null && b.stem.y0 > notBot + st.notSp * 2.5 && b.stem.y0 >= lineY(0, Math.round(b.stem.x)) - sp * 2.2)) b.stem = null;
         if (!b.stem && !OFF.downin) b.stem = stemDownInAt(b);
         if (b.stem && !b.stem.inTab) (b.stem.up ? stemLensUp : stemLens).push(effLen(b.stem));
         if (b.stem && b.stem.inTab) nInTab++;
