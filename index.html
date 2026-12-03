@@ -5199,6 +5199,30 @@ var LocalTab = (function () {
         if (opt.dbgRun) opt.dbgRun.push([i, tk.a, tk.b, 'longtok', b - a, d - c, n]);
         return !longS;
       });
+      // a vibrato wave running along the line (thick-line tabs): a stroke swinging above and below the line by turns —
+      // the weak 'digits' read off its humps are no numbers
+      if (!OFF.wave && t >= 5) {
+        var sg = [], tallC = [];
+        for (var xw = X0; xw <= X1; xw++) { var lw = lineY(i, xw), up = false, dn = false; for (var yw = Math.round(lw - sp * 0.5); yw <= lw - 2 && !up; yw++) if (dark(xw, yw)) up = true; for (yw = Math.round(lw + t + 1); yw <= Math.round(lw + sp * 0.5) && !dn; yw++) if (dark(xw, yw)) dn = true; sg.push(up && !dn ? 1 : dn && !up ? -1 : up && dn ? 0 : 2);
+          // (a number's column: ink running unbroken through the line as tall as a number)
+          var ycw = Math.round(lw + t / 2), uw = ycw, dw = ycw; if (dark(xw, ycw)) { while (uw > ycw - sp && dark(xw, uw - 1)) uw--; while (dw < ycw + sp && dark(xw, dw + 1)) dw++; } tallC.push(dark(xw, ycw) && dw - uw + 1 >= sp * 0.8 ? 1 : 0); }
+        var segs = [], k0 = 0; for (var kw = 1; kw <= sg.length; kw++) if (kw === sg.length || sg[kw] !== sg[k0]) { segs.push([sg[k0], X0 + k0, X0 + kw - 1]); k0 = kw; }
+        var tallRun = function (xa, xb) { var r = 0, m = 0; for (var xq = xa; xq <= xb; xq++) { if (tallC[xq - X0]) { r++; m = Math.max(m, r); } else r = 0; } return m; };
+        // (a stretch of ink along the line, gaps short, mostly on one side at a time and reaching both sides by turns,
+        // with no number standing in it)
+        var waves = [];
+        for (var hw = 0; hw < segs.length; hw++) {
+          if (segs[hw][0] === 2) continue;
+          var hw2 = hw; while (hw2 + 2 < segs.length && (segs[hw2 + 1][0] !== 2 || (segs[hw2 + 1][2] - segs[hw2 + 1][1] + 1 <= sp * 0.2 && segs[hw2 + 2][0] !== 2))) hw2++;
+          var one = 0, tot = 0, nU = 0, hasD = false, max0 = 0, flips = 0, lastS = 0; for (var q9 = hw; q9 <= hw2; q9++) { var g9 = segs[q9], L9 = g9[2] - g9[1] + 1; if (g9[0] === 2) continue; tot += L9; if (g9[0] === 0) max0 = Math.max(max0, L9); if (g9[0] === 1) { one += L9; if (L9 >= sp * 0.3) nU++; } if (g9[0] === -1) { one += L9; if (L9 >= 3) hasD = true; } if (g9[0] === 1 || g9[0] === -1) { if (lastS && g9[0] !== lastS) flips++; lastS = g9[0]; } }
+          var wa = hw, wb = hw2; while (wa < wb && segs[wa][0] !== 1 && segs[wa][0] !== -1) wa++; while (wb > wa && segs[wb][0] !== 1 && segs[wb][0] !== -1) wb--;
+          // (no clearly read number inside it, away from its ends)
+          var xA = segs[wa][1], xB = segs[wb][2], strong = toks.some(function (tk) { var xc = (tk.a + tk.b) / 2; return tk.score >= 0.72 && /\d/.test(tk.s) && xc > xA + sp * 0.5 && xc < xB - sp * 0.5; });
+          if (xB - xA + 1 >= sp * 2.5 && one >= tot * 0.5 && nU >= 2 && hasD && flips >= 3 && max0 <= sp * 0.7 && !strong) waves.push([xA, xB]);
+          hw = hw2;
+        }
+        if (waves.length) { if (opt.dbgRun) opt.dbgRun.push([i, 'wave', JSON.stringify(waves)]); toks = toks.filter(function (tk) { var xc = (tk.a + tk.b) / 2; return !(tk.score < 0.7 && waves.some(function (wv) { return xc >= wv[0] && xc <= wv[1]; })); }); }
+      }
       // the two dots of a repeat sign sit in the spaces on either side of a line without touching it: no digit
       if (!OFF.rptdot) toks = toks.filter(function (tk) {
         if (tk.score >= 0.7 || tk.b - tk.a + 1 > sp * 0.6) return true;
@@ -6088,7 +6112,7 @@ var LocalTab = (function () {
         if (opt.dbgSlash) { var tops = []; for (var q2 = Math.round(r.a - sp * 0.4); q2 <= Math.round(r.b + sp * 0.4); q2++) if (stemTop[q2] < 1e8) tops.push([q2, Math.round(stemTop[q2]), Math.round(lineY(5, q2) - sp * 0.6)]); opt.dbgSlash.push({ x: Math.round(r.x), a: r.a, b: r.b, h: +r.h.toFixed(2), sx: sx, tops: tops.slice(0, 6) }); }
         if (sx >= 0) beats.push({ x: r.x, n: [], slash: true, stem: stemAt(sx) });
         else if (!r.block && t >= 5 && !OFF.reststem && (function () { var h9 = hangsOnStem(r, true); return h9 === 'y' || (h9 === 'w' && hangsOnStem(r, false)); })()) { if (opt.dbgRests) opt.dbgRests.push(['reststem', Math.round(r.x)]); }
-        else beats.push({ x: r.x, n: [], rest: true, rh: r.h, ru: r.units, rnota: r.nota, rsc: r.score });
+        else beats.push({ x: r.x, n: [], rest: true, rh: r.h, ru: r.units, rnota: r.nota, rsc: r.score, rblk: !!r.block });
       });
       if (!OFF.slash) slashXs.forEach(function (x5) { if (x5 > L0 && x5 < R0 && !beats.some(function (b) { return Math.abs(b.x - x5) < sp * 0.75; })) { var st5 = null; for (var d5 = -Math.round(sp * 0.5); d5 <= Math.round(sp * 0.2) && !st5; d5++) if (stemTop[Math.round(x5 + d5)] < lineY(5, Math.round(x5 + d5)) - sp * 0.6) st5 = stemAt(x5 + d5); beats.push({ x: x5, n: [], slash: true, stem: st5 }); } });
       beats.sort(function (p, q) { return p.x - q.x; });
@@ -6450,12 +6474,14 @@ var LocalTab = (function () {
           if (!OFF.restshape2 && TPL_R && TPL_R.length) { var rr = { a: Math.round(b.x - sp * 0.4), b: Math.round(b.x + sp * 0.4) }; restShape(rr); if (rr.units) b.ru = rr.units; }
         }
       });
+      // (a block rest is trusted only where its length still fits beside the notes' own)
+      if (!OFF.blkfix && t >= 5) { var base9 = 0; bar.beats.forEach(function (b) { if (!b.rest && b.stem) { var d9 = durOf(b, medStem, medUp); if (d9) base9 += d9; } }); bar.beats.forEach(function (b) { b.rblkT = !!(b.rest && b.rblk && b.ru && base9 + b.ru / 4 <= len + 0.01); }); }
       var q = bar.beats.map(function (b) {
-        if (b.rest) return b.ru && (OFF.restfixon || (OFF.restfixnon && b.rnota && b.rsc >= (OFF.restfixs || 0.9))) ? b.ru / 4 : null; // a rest whose shape read clearly keeps its own length
+        if (b.rest) return b.ru && (OFF.restfixon || (OFF.restfixnon && b.rnota && b.rsc >= (OFF.restfixs || 0.9)) || b.rblkT) ? b.ru / 4 : null; // a rest whose shape read clearly keeps its own length // (a solid block on a thick-line tab: half or whole rest, plain to see)
         if (!b.stem) return null;
         return durOf(b, medStem, medUp);
       });
-      var typedRest = function (b) { return b.rest && b.ru && (OFF.restfixon || (OFF.restfixnon && b.rnota && b.rsc >= (OFF.restfixs || 0.9))); };
+      var typedRest = function (b) { return b.rest && b.ru && (OFF.restfixon || (OFF.restfixnon && b.rnota && b.rsc >= (OFF.restfixs || 0.9)) || b.rblkT); };
       var sum = q.reduce(function (a2, v) { return a2 + (v || 0); }, 0);
       // a note drawn with no stem where the others have one is a half or whole note: let it take what the bar lacks
       var freeN = staffStems && !OFF.freeN ? bar.beats.map(function (b, j) { return !b.rest && b.n.length && q[j] == null; }) : bar.beats.map(function () { return false; });
@@ -6580,6 +6606,12 @@ var LocalTab = (function () {
         var nb2 = bar.beats.length, last2 = bar.beats[nb2 - 1], t0x = bar.beats[0].x, tq = sum - q[nb2 - 1];
         var pxq = tq > 0 ? (last2.x - t0x) / tq : 0;
         if (pxq > 0 && bar.R - last2.x >= (q[nb2 - 1] + (len - sum)) * pxq * 0.7) { q[nb2 - 1] += len - sum; sum = len; }
+      }
+      // (thick-line tabs: a block rest keeps its length; a bar then short by exactly one beat with one plain-stem
+      // quarter beside it: that note is a half — the tab's stem does not tell them apart)
+      if (!OFF.blkfix && t >= 5 && q.every(function (v) { return v; }) && bar.beats.some(function (b) { return b.rest && b.rblkT; })) {
+        var short9 = len - sum, pq = []; bar.beats.forEach(function (b, j) { if (!b.rest && !b.slash && b.stem && q[j] === 1 && !(b.stem.up ? beamsUp(b.stem) : beamsAt(b.stem)).beams) pq.push(j); });
+        if (Math.abs(short9 - 1) < 0.01 && pq.length === 1) { q[pq[0]] = 2; sum = len; }
       }
       // a bar over by whole quarters, with plain stems read as halves for being short: those are quarters drawn
       // with a short stem (a slide or tie mark below cut it short)
