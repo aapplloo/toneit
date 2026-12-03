@@ -4692,6 +4692,9 @@ var LocalTab = (function () {
     /* a rhythm slash can pass for a 1, 4 or 7: a thin stroke leaning right as it rises, with a stem running down out
        of its lower end into the staff — not a number */
     var slashXs = [], cutMemo = [];
+    // (engravings that clear the staff line around each number: the line breaks off just short of both sides of a
+    // clearly read number — never so where lines run through the numbers)
+    var knockY = 0, knockNo = 0;
     function slashy(a, b, li) {
       var ly = lineY(li, (a + b) >> 1), lefts = [], wmax = 0, ws = [];
       for (var yy = Math.round(ly - sp * 0.5); yy <= Math.round(ly + sp * 0.5); yy++) {
@@ -4717,7 +4720,7 @@ var LocalTab = (function () {
         if (barCol[x] || barCol[x - 1] || barCol[x + 1] || arpCol[x]) continue;
         var lyx = lineY(i, x);
         // a stem passing through this line (no number here): thin and dark across the whole band
-        if (cont(x, lyx - sp * 0.5, lyx + sp * 0.5) && !dark(x - thinW, lyx - Math.round(sp * 0.3)) && !dark(x + thinW, lyx - Math.round(sp * 0.3)) && !dark(x - thinW, lyx + Math.round(sp * 0.3)) && !dark(x + thinW, lyx + Math.round(sp * 0.3)) && (t < 5 || OFF.blockfoot || ![-0.45, 0.45].some(function (f) { var yf = Math.round(lyx + sp * f); if (!dark(x - thinW, yf) || !dark(x + thinW, yf)) return false; var l = x, r = x; while (l > x - sp && dark(l - 1, yf)) l--; while (r < x + sp && dark(r + 1, yf)) r++; return r - l + 1 >= sp * 0.4 && r - l + 1 <= sp * 0.8; }))) { block[x] = block[x - 1] = block[x + 1] = 1; continue; }
+        if (cont(x, lyx - sp * 0.5, lyx + sp * 0.5) && !dark(x - thinW, lyx - Math.round(sp * 0.3)) && !dark(x + thinW, lyx - Math.round(sp * 0.3)) && !dark(x - thinW, lyx + Math.round(sp * 0.3)) && !dark(x + thinW, lyx + Math.round(sp * 0.3)) && (t < 5 || OFF.blockfoot || ![-0.5, -0.45, 0.45, 0.5].some(function (f) { var yf = Math.round(lyx + sp * f); if (!dark(x - thinW, yf) || !dark(x + thinW, yf)) return false; var l = x, r = x; while (l > x - sp && dark(l - 1, yf)) l--; while (r < x + sp && dark(r + 1, yf)) r++; return r - l + 1 >= sp * 0.4 && r - l + 1 <= sp * 0.8; }))) { block[x] = block[x - 1] = block[x + 1] = 1; continue; }
         var ir = inkRows(x, lyx);
         if (ir[0] && ir[1]) flag[x] = 1;
         if (ir[0] + ir[1]) any[x] = 1;
@@ -5153,7 +5156,7 @@ var LocalTab = (function () {
             var val = parseInt(pp.map(function (q) { return q.s; }).join(''), 10), sc = Math.min.apply(null, pp.map(function (q) { return q.score; })), mg = Math.min.apply(null, pp.map(function (q) { return q.margin; }));
             var unsure = sc < 0.72 || mg < 0.05; glyphs++; if (unsure) low++;
             var alt = pp.length === 1 && /\d/.test(pp[0].s2 || '') && mg < 0.08 ? +pp[0].s2 : null;
-            notes.push({ s: i + 1, x: (pp[0].a + pp[pp.length - 1].b) / 2, fret: val, alt: alt, ghost: cur.ghost, harm: cur.harm, unsure: unsure, maybe1: pp.length === 1 && !!pp[0].maybe1 });
+            notes.push({ s: i + 1, x: (pp[0].a + pp[pp.length - 1].b) / 2, fret: val, alt: alt, ghost: cur.ghost, harm: cur.harm, unsure: unsure, maybe1: pp.length === 1 && !!pp[0].maybe1, oneSided: pp.length === 1 && !!pp[0].oneSided });
           });
         } else if (cur.dead) { glyphs++; if (cur.unsure) low++; notes.push({ s: i + 1, x: (cur.a + cur.b) / 2, dead: true, fret: 0, unsure: cur.unsure }); }
         cur = null;
@@ -5225,12 +5228,19 @@ var LocalTab = (function () {
       }
       // (thick-line tabs: a number on a line reaches out on both sides of it — a weak 'digit' with ink on one side only
       // is a tie, a hammer arc or a stem's end)
-      if (OFF.onesidedon && t >= 5) toks = toks.filter(function (tk) {
-        if (tk.score >= 0.7 || !/\d/.test(tk.s)) return true;
-        var ly = lyX(Math.round((tk.a + tk.b) / 2)), nu = 0, nd = 0;
+      if (t >= 5 && OFF.onesidedon) toks.forEach(function (tk) {
+        if (!/\d/.test(tk.s)) return;
+        var ly = lyX(Math.round((tk.a + tk.b) / 2)), yc = Math.round(ly + t / 2);
+        if (tk.score >= 0.8) { var gapL = false, gapR = false; for (var k = 1; k <= 3; k++) { if (!dark(tk.a - k, yc)) gapL = true; if (!dark(tk.b + k, yc)) gapR = true; } if (gapL && gapR) knockY++; else knockNo++; return; }
+        if (tk.score >= 0.7) return;
+        var nu = 0, nd = 0;
         for (var xx = tk.a; xx <= tk.b; xx++) { for (var yy = Math.round(ly - sp * 0.5); yy <= ly - 2; yy++) if (dark(xx, yy)) nu++; for (yy = Math.round(ly + t + 1); yy <= Math.round(ly + t + sp * 0.45); yy++) if (dark(xx, yy)) nd++; }
         if (opt.dbgRun) opt.dbgRun.push([i, tk.a, tk.b, 'onesided', nu, nd]);
-        return nu > 0 && nd > 0;
+        // (the one side's ink: a low arc (no taller than half a space) or a stem running on far out — a whole number
+        // shifted off its line is neither)
+        var reach = function (dir) { var far = 0; for (var xx2 = tk.a; xx2 <= tk.b; xx2++) for (var dd = 2; dd <= sp * 1.2; dd++) { var yq = dir < 0 ? ly - dd : Math.round(ly + t - 1 + dd); if (dark(xx2, yq)) far = Math.max(far, dd); } return far; };
+        if (!nd) { var hu = reach(-1); if (hu <= sp * 0.45 || hu >= sp * 1.0) tk.oneSided = true; if (opt.dbgRun) opt.dbgRun.push([i, tk.a, tk.b, 'reachU', hu]); }
+        if (!nu) { var hd = reach(1); if (hd <= sp * 0.45 || hd >= sp * 1.0) tk.oneSided = true; if (opt.dbgRun) opt.dbgRun.push([i, tk.a, tk.b, 'reachD', hd]); }
       });
       // the two dots of a repeat sign sit in the spaces on either side of a line without touching it: no digit
       if (!OFF.rptdot) toks = toks.filter(function (tk) {
@@ -5314,6 +5324,9 @@ var LocalTab = (function () {
       }
     }
 
+    // (in that style a lone weak 'number' with ink on one side of its line only is a tie, a hammer arc or a stem's end)
+    if (opt.dbgRun) opt.dbgRun.push([-1, 'knock', knockY, knockNo]);
+    if (OFF.onesidedon) notes = notes.filter(function (n) { return !n.oneSided; });
     if (opt.dbgNoteAt) opt.dbgNoteAt.push(['afterLines', notes.filter(function (n) { return Math.abs(n.x - opt.dbgNoteAt[0]) < sp; }).map(function (n) { return [Math.round(n.x), n.s, n.fret]; })]);
     // a lone bracket read as a 1 must stand in a chord column
     if (notes.some(function (n) { return n.maybe1; })) notes = notes.filter(function (n) { return !n.maybe1 || notes.some(function (m) { return m !== n && m.s !== n.s && !m.maybe1 && Math.abs(m.x - n.x) < sp * 0.4; }); });
@@ -6128,7 +6141,10 @@ var LocalTab = (function () {
       outBars.push({ L: L0, R: R0, ts: curTs, beats: beats, repeat: rpt });
     }
     // stems ending inside the staff are this staff's style only when they are most of its stems
-    if (nInTab && (nInTab < (UP ? 2 : 3) || nInTab < (stemLens.length + (UP && !OFF.downinup ? 0 : stemLensUp.length)) * (OFF.downinK || 1))) { outBars.forEach(function (bar) { bar.beats.forEach(function (b) { if (b.stem && b.stem.inTab) b.stem = null; }); }); nInTab = 0; }
+    if (nInTab && (nInTab < (UP ? 2 : 3) || nInTab < (stemLens.length + (UP && !OFF.downinup ? 0 : stemLensUp.length)) * (OFF.downinK || 1))) { outBars.forEach(function (bar) { bar.beats.forEach(function (b) {
+      // (thick-line tabs: a stem drawn in the staff that carries a beam, flag or dot is rhythm all the same)
+      if (b.stem && b.stem.inTab && t >= 5 && !OFF.downinkeep && !b.slash && b.n && b.n.length) { var bk = beamsAt(b.stem); if (bk.beams || bk.dot) return; }
+      if (b.stem && b.stem.inTab) b.stem = null; }); }); nInTab = 0; }
     stemLens.sort(function (a2, b2) { return a2 - b2; }); stemLensUp.sort(function (a2, b2) { return a2 - b2; });
     var medStem = stemLens.length ? stemLens[stemLens.length >> 1] : 0, medUp = stemLensUp.length ? stemLensUp[stemLensUp.length >> 1] : 0;
     // meter from the rhythm itself: when the time signature could not be read (or reads oddly), but most bars whose
