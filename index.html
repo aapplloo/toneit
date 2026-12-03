@@ -4778,12 +4778,20 @@ var LocalTab = (function () {
         var dotCap = function (pa, pb, qa, qb) {
           if (t < 5 || OFF.dotcap) return qa;
           var rw = function (yq) { var l = -1, r = -1; for (var xq = pa; xq <= pb; xq++) if (dark(xq, yq)) { if (l < 0) l = xq; r = xq; } return l < 0 ? [0, 0, 0] : [r - l + 1, l, r]; };
-          var y = qa; while (y <= qb && y < qa + sp * 0.4 && rw(y)[0] <= sp * 0.55) y++;
-          if (y - qa < 3 || y > qb || y >= qa + sp * 0.4) return qa;
-          var w = rw(y), cap = rw(qa + 1);
-          if (opt.dbgRun && opt.dbgCutCls) opt.dbgRun.push([i, 'dotcap', qa, y, w, cap]);
-          // (the cap sits over the right part of what follows, and that is wide)
-          return w[0] >= sp * 0.65 && cap[1] > w[1] + w[0] * 0.4 && cap[2] >= w[2] - 1 ? y : qa;
+          // (the cap ends where the ink below reaches well further left than the dot ever did)
+          // (a dot's left edge holds still and then the number's top jumps out left at once — a slash's end slides
+          // left row by row)
+          var capL = 1e9, capR = -1, capLx = -1, prevL = -1, y = qa, cut = -1;
+          for (; y <= qb && y <= qa + sp * 0.5; y++) {
+            var c = rw(y); if (!c[0]) continue;
+            if (y - qa >= 3 && prevL >= 0 && c[1] <= prevL - sp * 0.15) { cut = y; break; }
+            capL = Math.min(capL, c[1]); capLx = Math.max(capLx, c[1]); capR = Math.max(capR, c[2]); prevL = c[1];
+            if (capR - capL + 1 > sp * 0.55 || capLx - capL > sp * 0.3) { if (opt.dbgRun && opt.dbgCutCls) opt.dbgRun.push([i, 'dotcapX', pa, qa, y, capL, capLx, capR]); return qa; }
+          }
+          if (cut < 0) return qa;
+          var wB = 0, rB = -1; for (var y2 = cut; y2 <= Math.min(qb, cut + sp * 0.3); y2++) { var c2 = rw(y2); wB = Math.max(wB, c2[0]); rB = Math.max(rB, c2[2]); }
+          if (opt.dbgRun && opt.dbgCutCls) opt.dbgRun.push([i, 'dotcap', qa, cut, capL, capR, wB, rB]);
+          return wB >= sp * 0.6 && capR >= rB - 2 ? cut : qa;
         };
         var fitCut = function (iu, dflt) {
           if (t < 5 || OFF.cutfit) return dflt;
@@ -4801,7 +4809,9 @@ var LocalTab = (function () {
             top = dotCap(a0, b0, top, Math.round(yU));
             var span = bot - top + 1, mid = Math.round((top + bot) / 2);
             // (only when the lightest row lies well away from halfway: a 2's thin stroke, not a pixel or two)
-            if (span >= sp * 1.6 && span <= sp * 2.15 && mid >= yU + sp * 0.3 && mid <= yU + sp * 0.95 && Math.abs(mid - dflt[0]) >= sp * 0.25) { yr = mid; fit = true; }
+            // (and both halves are numbers, wide somewhere — not a stem running down past the lines)
+            var wideIn = function (y0, y1) { var m = 0; for (var yq = y0; yq <= y1; yq++) { var l = -1, r = -1; for (var xq = a0; xq <= b0; xq++) if (dark(xq, yq) && !lop(xq, yq)) { if (l < 0) l = xq; r = xq; } if (l >= 0) m = Math.max(m, r - l + 1); } return m; };
+            if (span >= sp * 1.6 && span <= sp * 2.15 && mid >= yU + sp * 0.3 && mid <= yU + sp * 0.95 && Math.abs(mid - dflt[0]) >= sp * 0.25 && (OFF.cutfitw || (wideIn(top, mid - 1) >= sp * 0.45 && wideIn(mid + 1, bot) >= sp * 0.45))) { yr = mid; fit = true; }
           }
           key.push({ a: a0, b: b0, y: yr, fit: fit });
           if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, 'cutfit', iu, yr, top, bot, Math.round(dflt[0])]);
@@ -4941,8 +4951,15 @@ var LocalTab = (function () {
           }
           var gv = vec(function (gx, gy) { return stub && stub[(pa + gx) + ',' + (qa + gy)] ? 0 : ink(pa + gx, qa + gy); }, w, h), cl = classify(gv);
           if (opt.dbgBits && Math.abs(pa - opt.dbgBits[0]) <= 2 && i === opt.dbgBits[1]) { var bits = []; for (var by = qa; by <= qb; by++) { var br = ''; for (var bx2 = pa; bx2 <= pb; bx2++) br += stub && stub[bx2 + ',' + by] ? 's' : ink(bx2, by) > 0.5 ? '#' : '.'; bits.push(br); } opt.dbgBits.push([pa, pb, qa, qb, cl.s, +cl.score.toFixed(2), cl.s2, bits]); }
+          // (thick-line tabs: a bold 2 can pass for a 1 with its foot — but a 1's stem stands straight, while a 2's
+          // stroke runs down to the left through the middle)
+          if (t >= 5 && !OFF.slant12 && cl.s === '1' && cl.s2 === '2' && w >= h * 0.7) {
+            var midX = function (fy) { var yr = Math.round(qa + h * fy), sx = 0, n = 0; for (var xr = pa; xr <= pb; xr++) if (ink(xr, yr) > 0.5) { sx += xr; n++; } return n ? sx / n : null; };
+            var m1 = midX(0.38), m2 = midX(0.7);
+            if (m1 != null && m2 != null && m1 - m2 >= w * 0.2) cl = { s: '2', score: Math.max(0.56, cl.score - cl.margin), margin: 0.02, s2: '1' };
+          }
           // (thick-line tabs: a bold 1 has a wide foot, but a box as wide as it is tall is no 1 — take the runner-up digit)
-          if (t >= 5 && !OFF.wide1 && cl.s === '1' && w >= h * 0.85 && cl.s2 && /^[2-9]$/.test(cl.s2) && cl.margin < 0.08) cl = { s: cl.s2, score: Math.max(0.56, cl.score - cl.margin), margin: 0.02, s2: '1' };
+          if (t >= 5 && !OFF.wide1 && cl.s === '1' && w >= h * 0.85 && cl.s2 && /^[2-9]$/.test(cl.s2) && cl.margin < (OFF.wide1m || 0.08)) cl = { s: cl.s2, score: Math.max(0.56, cl.score - cl.margin), margin: 0.02, s2: '1' };
           // a condensed digit (a narrow 4 in a tight chord) reads as 1 against the normal shapes: try narrow ones
           if (!OFF.nonarrow && cl.s === '1' && w / h > 0.33) { var cn = classify(gv, TPL_N); if (/^[2-9]$/.test(cn.s) && cn.score >= cl.score + (OFF.narrowM || 0)) cl = { s: cn.s, score: cn.score, margin: cn.score - cl.score, s2: '1' }; }
           cl = disambig(cl, pa, pb, qa, qb);
@@ -5049,7 +5066,11 @@ var LocalTab = (function () {
             if (ta > a0 || tb < b0) { var w2 = readPiece(ta, tb); if (w2 && w2.s === whole.s && w2.score > whole.score) whole = w2; }
             if (whole.score < 0.55) whole = { a: whole.a, b: whole.b, s: whole.s, score: 0.56, margin: whole.margin, s2: whole.s2, h: whole.h, ring: whole.ring };
           }
-          if (whole && (joined1 || whole.score >= mean - 0.02 || /[\(\)<>]/.test(parts.map(function (q) { return q.s; }).join('')) && whole.score > 0.7 || (!OFF.ringwhole && whole.ring && whole.score >= 0.5 && parts.every(function (q) { return q.s === '1'; })))) parts = [whole];
+          // (thick-line tabs: two halves that would make an impossible fret, from a whole that is a closed ring with a
+          // stroke running into it: that 0)
+          var ring0 = !OFF.ring41 && t >= 5 && whole && whole.s === '0' && whole.ring && parts.length === 2 && parts.every(function (q) { return /^\d$/.test(q.s); }) && (parseInt(parts.map(function (q) { return q.s; }).join(''), 10) > 24 || parts.every(function (q) { return q.s === '1'; }));
+          if (ring0 && whole.score < 0.56) whole = { a: whole.a, b: whole.b, s: '0', score: 0.56, margin: whole.margin, s2: whole.s2, h: whole.h, ring: true };
+          if (whole && (ring0 || joined1 || whole.score >= mean - 0.02 || /[\(\)<>]/.test(parts.map(function (q) { return q.s; }).join('')) && whole.score > 0.7 || (!OFF.ringwhole && whole.ring && whole.score >= 0.5 && parts.every(function (q) { return q.s === '1'; })))) parts = [whole];
         }
         parts.forEach(function (tk) { if (tk.score >= 0.55) toks.push(tk); else if (!OFF.xweakbr && tk.score >= 0.4 && /[<>()]/.test(tk.s) && tk.h >= sp * 0.8) tallRuns.push([tk.a, tk.b]); if (tk.h <= sp * 0.58) humps.push([tk.a, tk.b]); }); // (a faint half of a big X: try it as one)
       });
@@ -5500,6 +5521,8 @@ var LocalTab = (function () {
             }
             if (opt.dbgRests && opt.dbgRestX && a5 >= opt.dbgRestX[0] && a5 <= opt.dbgRestX[1]) opt.dbgRests.push(['colh', xm5, t5, b5]);
             if (b5 - t5 >= sp * 0.9 && b5 - t5 <= sp * 3.0) { top5 = t5; bot5 = b5; }
+            // (still too tall, but a rhythm slash's stem starts up inside the staff right here: a slash, not a clef)
+            else if (!OFF.colhstem && b5 - t5 <= sp * 3.6) { if (opt.dbgRests && opt.dbgRestX) { var sts = []; for (xx5 = a5 - 6; xx5 <= x2 + 6; xx5++) sts.push(stemTop[xx5] < 1e8 ? Math.round(stemTop[xx5]) : '-'); opt.dbgRests.push(['colhst', a5, x2, sts.join(','), Math.round(lineY(5, a5) - sp * 0.6)]); } var hasSt = false; for (xx5 = a5; xx5 <= x2 && !hasSt; xx5++) if (stemTop[xx5] < lineY(5, xx5) - sp * 0.6 && stemTop[xx5] > lineY(0, xx5)) hasSt = true; if (hasSt) { top5 = Math.max(t5, stemTop[a5] < 1e8 ? t5 : t5); bot5 = b5; if (bot5 - top5 > sp * 3.0) top5 = bot5 - Math.floor(sp * 3.0); } }
           }
           if (bot5 - top5 >= sp * 0.9 && bot5 - top5 <= sp * 3.0) out.push({ x: (a5 + x2) / 2, h: (bot5 - top5) / sp, a: a5, b: x2 }); // taller than any rest: the TAB clef
         }
