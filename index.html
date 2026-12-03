@@ -4890,7 +4890,11 @@ var LocalTab = (function () {
           if (yb3 - ya3 + 1 >= sp * 0.97) { ya3 = ya0; yb3 = yb0; }
         }
         // (a dot touching the number's top right on a thick-line tab is no part of it)
-        if (t >= 5 && !OFF.dotcap && yb3 - ya3 + 1 > sp * 0.97) ya3 = dotCap(a0, b0, ya3, yb3);
+        if (t >= 5 && !OFF.dotcap && yb3 - ya3 + 1 > sp * 0.97) {
+          var ya9 = ya3; ya3 = dotCap(a0, b0, ya3, yb3);
+          // (and the dot's foot that still hangs over the number's top right edge is no part of it either)
+          if (ya3 !== ya9 && !OFF.dotcapw) { var rE = -1; for (yy = ya3 + 3; yy <= yb3; yy++) { if (Math.abs(yy - lyc) <= tt + 1) continue; for (xx = b0; xx > rE && xx >= a0; xx--) if (dark(xx, yy)) { rE = xx; break; } } if (rE > 0 && b0 - rE >= 2 && rE - a0 + 1 >= sp * 0.5) b0 = rE + 1; }
+        }
         var hh = yb3 - ya3 + 1;
         // too tall for a number, but split by a blank row: the part across the line is the number, the rest is a
         // separate thing above or below it (the stem under the lowest note of a big chord)
@@ -4913,6 +4917,24 @@ var LocalTab = (function () {
         if (ya3 <= lyc - hb + 1 && yb3 >= lyc + hb - 1 && b0 - a0 < sp * 0.35) { if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, 3]); return; } // a thin stroke through the whole band (bend arrow, slur)
         if (b0 - a0 + 1 <= Math.max(3, sp * 0.4)) { // a stem hanging below a note on the line above (a number ends before the band edge)
           for (xx = a0; xx <= b0; xx++) if (cont(xx, lyc + sp * 0.3, lyc + sp * 0.8)) { if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, 4]); return; }
+        } else if (t >= 5 && !OFF.stemtight && b0 - a0 + 1 <= sp * 0.7) {
+          // (thick lines: the run's columns were taken over a taller band, where the foot of the number on the line
+          // above made it look wide; in the band that is left only the stem rising from a beam below may remain)
+          var ta4 = 1e9, tb4 = -1; for (xx = a0; xx <= b0; xx++) for (yy = ya3; yy <= yb3; yy++) if (Math.abs(yy - lyc) > tt + 1 && dark(xx, yy)) { ta4 = Math.min(ta4, xx); tb4 = Math.max(tb4, xx); }
+          if (tb4 >= 0 && tb4 - ta4 + 1 <= Math.max(3, sp * 0.3) && yb3 - ya3 + 1 <= sp * 0.7) for (xx = ta4; xx <= tb4; xx++) if (cont(xx, lyc + sp * 0.3, lyc + sp * 0.8)) {
+            // (and below it stays a lone thin stroke — a 1 that touches the number on the next line runs into its wide top)
+            var thin4 = true; for (yy = Math.round(lyc + sp * 0.45); yy <= Math.round(lyc + sp * 0.85) && thin4; yy++) { if (Math.abs(yy - lineY(Math.min(5, i + 1), xx)) <= tt + 1) continue; var l4 = xx, r4 = xx; while (l4 > xx - sp && dark(l4 - 1, yy)) l4--; while (r4 < xx + sp && dark(r4 + 1, yy)) r4++; if (r4 - l4 + 1 > Math.max(4, sp * 0.35)) thin4 = false; }
+            if (!thin4 && !OFF.stemtight2) break;
+            if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, '4t', ta4, tb4]); return; }
+          // (the same with a stem coming down from above — a grace note's — that ends just under the line)
+          if (tb4 >= 0 && tb4 - ta4 + 1 <= Math.max(3, sp * 0.3) && !OFF.stemtightu) {
+            var bot4 = -1; for (xx = ta4; xx <= tb4; xx++) for (yy = ya3; yy <= yb3; yy++) if (dark(xx, yy)) bot4 = Math.max(bot4, yy);
+            if (bot4 <= lyc + t + sp * 0.2) for (xx = ta4; xx <= tb4; xx++) if (cont(xx, lyc - sp * 0.8, lyc - sp * 0.3)) {
+              var thin5 = true; for (yy = Math.round(lyc - sp * 0.85); yy <= Math.round(lyc - sp * 0.45) && thin5; yy++) { if (i > 0 && Math.abs(yy - lineY(i - 1, xx)) <= tt + 1) continue; var l5 = xx, r5 = xx; while (l5 > xx - sp && dark(l5 - 1, yy)) l5--; while (r5 < xx + sp && dark(r5 + 1, yy)) r5++; if (r5 - l5 + 1 > Math.max(4, sp * 0.35)) thin5 = false; }
+              if (!thin5) break;
+              if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, '4u', ta4, tb4]); return;
+            }
+          }
         }
         if (b0 - a0 + 1 <= sp * 0.45) { // a stem coming down from a note above this line
           for (xx = a0; xx <= b0; xx++) if (stemTop[xx] < lyc - sp * 0.2) { if (opt.dbgRun) opt.dbgRun.push([i, a0, b0, 5]); return; }
@@ -5243,8 +5265,14 @@ var LocalTab = (function () {
         for (var xx = tk.a; xx <= tk.b; xx++) { for (var yy = Math.round(ly + t + 1); yy <= Math.round(ly + t + sp * 0.45); yy++) if (dark(xx, yy)) nd++; for (yy = Math.round(ly - sp * 0.5); yy <= ly - 2; yy++) if (dark(xx, yy)) { ax0 = Math.min(ax0, xx); ax1 = Math.max(ax1, xx); ay0 = Math.min(ay0, yy); ay1 = Math.max(ay1, yy); } }
         if (nd || ax1 < 0) return;
         var stemL = ax1 - ax0 + 1 <= Math.max(3, sp * 0.25) && ay1 - ay0 + 1 >= sp * 0.4;
-        var yr = ly - 3, runs = [], inR = false; for (xx = tk.a - 1; xx <= tk.b + 1; xx++) { var d = dark(xx, yr); if (d && !inR) runs.push([xx, xx]); if (d) runs[runs.length - 1][1] = xx; inR = d; }
-        var arch = runs.length === 2 && runs[1][0] - runs[0][1] - 1 >= 2 && runs.every(function (r) { return r[1] - r[0] + 1 <= sp * 0.3; }) && ax1 - ax0 + 1 >= sp * 0.4 && ay1 - ay0 + 1 <= sp * 0.5;
+        var runs = [], arch = false;
+        // (its two legs a little above the line, the right one perhaps just past the reading's own box)
+        [[tk.a - 1, tk.b + 1], [tk.a - 2, Math.round(tk.b + sp * 0.35)]].forEach(function (win, wi) { if (arch || (wi && (OFF.archwide || t < 5))) return; for (var yr = ly - 2; yr >= ly - 4 && !arch; yr--) { var rs = [], inR = false; for (var xq = win[0]; xq <= win[1]; xq++) { var d = dark(xq, yr); if (d && !inR) rs.push([xq, xq]); if (d) rs[rs.length - 1][1] = xq; inR = d; }
+          var aw = rs.length === 2 ? rs[1][1] - rs[0][0] + 1 : 0;
+          if (rs.length === 2 && rs[1][0] - rs[0][1] - 1 >= 2 && rs.every(function (r) { return r[1] - r[0] + 1 <= sp * 0.3; }) && Math.max(aw, ax1 - ax0 + 1) >= sp * 0.4 && ay1 - ay0 + 1 <= sp * 0.5 && (wi === 0 || rs[0][0] <= tk.a + 2)) {
+            // (the wider look must still see one arch: a cap above joining the two legs)
+            var cap = wi === 0; for (var yc = yr - 2; yc >= Math.round(yr - sp * 0.45) && !cap; yc--) { var ok = true; for (xq = rs[0][1]; xq <= rs[1][0] && ok; xq++) if (!dark(xq, yc)) ok = false; if (ok) cap = true; }
+            if (cap) { arch = true; runs = rs; } } } });
         if (opt.dbgRun) opt.dbgRun.push([i, tk.a, tk.b, 'onesided2', stemL, arch, JSON.stringify(runs), ax1 - ax0 + 1, ay1 - ay0 + 1]);
         if (stemL || arch) tk.oneSided = true;
       });
@@ -5278,6 +5306,8 @@ var LocalTab = (function () {
       });
       // a hair-thin stroke is part of an arrow or slur, not a printed 1 (a 1 has some width)
       if (!OFF.thin1) toks = toks.filter(function (t) { return !(t.s === '1' && t.b - t.a + 1 < Math.max(3, sp * 0.16) && t.score < 0.8); });
+      // (thick-line tabs set their numbers in a heavy face: a weak hair-thin 1 is the end of a slur or a tie)
+      if (t >= 5 && !OFF.thin1t) toks = toks.filter(function (t9) { return !(t9.s === '1' && t9.b - t9.a + 1 <= Math.max(3, sp * 0.22) && t9.score < 0.7); });
       // a low hump that only just reads as a digit is a piece of a line or squiggle, not a number
       if (!OFF.lowtok) toks = toks.filter(function (t) { return !(t.h != null && t.h <= sp * 0.5 && t.score < 0.62 && /\d/.test(t.s)); });
       // a blurred serif 1 reads as a bracket: a ')' right before a number with no number before it, or a '('
