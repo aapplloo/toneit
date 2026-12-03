@@ -5223,6 +5223,15 @@ var LocalTab = (function () {
         }
         if (waves.length) { if (opt.dbgRun) opt.dbgRun.push([i, 'wave', JSON.stringify(waves)]); toks = toks.filter(function (tk) { var xc = (tk.a + tk.b) / 2; return !(tk.score < 0.7 && waves.some(function (wv) { return xc >= wv[0] && xc <= wv[1]; })); }); }
       }
+      // (thick-line tabs: a number on a line reaches out on both sides of it — a weak 'digit' with ink on one side only
+      // is a tie, a hammer arc or a stem's end)
+      if (OFF.onesidedon && t >= 5) toks = toks.filter(function (tk) {
+        if (tk.score >= 0.7 || !/\d/.test(tk.s)) return true;
+        var ly = lyX(Math.round((tk.a + tk.b) / 2)), nu = 0, nd = 0;
+        for (var xx = tk.a; xx <= tk.b; xx++) { for (var yy = Math.round(ly - sp * 0.5); yy <= ly - 2; yy++) if (dark(xx, yy)) nu++; for (yy = Math.round(ly + t + 1); yy <= Math.round(ly + t + sp * 0.45); yy++) if (dark(xx, yy)) nd++; }
+        if (opt.dbgRun) opt.dbgRun.push([i, tk.a, tk.b, 'onesided', nu, nd]);
+        return nu > 0 && nd > 0;
+      });
       // the two dots of a repeat sign sit in the spaces on either side of a line without touching it: no digit
       if (!OFF.rptdot) toks = toks.filter(function (tk) {
         if (tk.score >= 0.7 || tk.b - tk.a + 1 > sp * 0.6) return true;
@@ -6463,7 +6472,10 @@ var LocalTab = (function () {
         if ((b.stem && !(downStaff && b.stem.up)) || b.rest || b.slash || b.n.length !== 1) return;
         // (a plain stem hanging from the number inside the staff — a half note with no beam — is no rest's height)
         if (!OFF.rgstem) { var nS = b.n[0], hang = false, yS = Math.round(lineY(nS.s - 1, Math.round(b.x)) + sp * 0.55);
-          for (var xS = Math.round(b.x - sp * 0.35); xS <= Math.round(b.x + sp * 0.35) && !hang; xS++) { var yS2 = yS; while (yS2 < yS + sp * 0.9 && !dark(xS, yS2)) yS2++; var yE = yS2; while (yE < yS2 + sp * 3 && dark(xS, yE + 1)) yE++; if (!dark(xS, yS2) || yE - yS2 < sp * 1.0) continue;
+          for (var xS = Math.round(b.x - sp * 0.35); xS <= Math.round(b.x + sp * 0.35) && !hang; xS++) { var yS2 = yS; while (yS2 < yS + sp * 0.9 && !dark(xS, yS2)) yS2++; var yE = yS2; while (yE < yS2 + sp * 3 && dark(xS, yE + 1)) yE++;
+            // (thick-line tabs: the number's own foot first, then a short gap before its stem starts)
+            if (t >= 5 && !OFF.rgstem2 && dark(xS, yS2) && yE - yS2 < sp * 1.0) { var yS3 = yE + 1; while (yS3 < yS + sp * 0.9 && !dark(xS, yS3)) yS3++; if (dark(xS, yS3) && yS3 - yE <= sp * 0.5) { var yE3 = yS3; while (yE3 < yS3 + sp * 3 && dark(xS, yE3 + 1)) yE3++; if (yE3 - yS3 >= sp * 1.0) { yS2 = yS3; yE = yE3; } } }
+            if (!dark(xS, yS2) || yE - yS2 < sp * 1.0) continue;
             var ym = Math.round((yS2 + Math.min(yE, yS2 + sp)) / 2), wS = 0; for (var xw = xS - Math.round(sp * 0.3); xw <= xS + Math.round(sp * 0.3); xw++) if (dark(xw, ym)) wS++;
             var onL = false; for (var li9 = 0; li9 < 6; li9++) if (Math.abs(ym - lineY(li9, xS)) <= tt + 1) onL = true;
             if (!onL && wS <= Math.max(3, sp * 0.25)) hang = true; }
