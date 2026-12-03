@@ -4890,9 +4890,11 @@ var LocalTab = (function () {
           if (yb3 - ya3 + 1 >= sp * 0.97) { ya3 = ya0; yb3 = yb0; }
         }
         // (a dot touching the number's top right on a thick-line tab is no part of it)
+        var capDotRun = false;
         if (t >= 5 && !OFF.dotcap && yb3 - ya3 + 1 > sp * 0.97) {
           var ya9 = ya3; ya3 = dotCap(a0, b0, ya3, yb3);
           // (and the dot's foot that still hangs over the number's top right edge is no part of it either)
+          if (ya3 !== ya9) capDotRun = true;
           if (ya3 !== ya9 && !OFF.dotcapw) { var rE = -1; for (yy = ya3 + 3; yy <= yb3; yy++) { if (Math.abs(yy - lyc) <= tt + 1) continue; for (xx = b0; xx > rE && xx >= a0; xx--) if (dark(xx, yy)) { rE = xx; break; } } if (rE > 0 && b0 - rE >= 2 && rE - a0 + 1 >= sp * 0.5) b0 = rE + 1; }
         }
         var hh = yb3 - ya3 + 1;
@@ -5104,6 +5106,7 @@ var LocalTab = (function () {
           if (ring0 && whole.score < 0.56) whole = { a: whole.a, b: whole.b, s: '0', score: 0.56, margin: whole.margin, s2: whole.s2, h: whole.h, ring: true };
           if (whole && (ring0 || joined1 || whole.score >= mean - 0.02 || /[\(\)<>]/.test(parts.map(function (q) { return q.s; }).join('')) && whole.score > 0.7 || (!OFF.ringwhole && whole.ring && whole.score >= 0.5 && parts.every(function (q) { return q.s === '1'; })))) parts = [whole];
         }
+        if (capDotRun && parts.length) parts[parts.length - 1].capDot = true;
         parts.forEach(function (tk) { if (tk.score >= 0.55) toks.push(tk); else if (!OFF.xweakbr && tk.score >= 0.4 && /[<>()]/.test(tk.s) && tk.h >= sp * 0.8) tallRuns.push([tk.a, tk.b]); if (tk.h <= sp * 0.58) humps.push([tk.a, tk.b]); }); // (a faint half of a big X: try it as one)
       });
       // an X (or other character) cut in two at the line: read the pair as one if that matches better
@@ -5185,7 +5188,7 @@ var LocalTab = (function () {
             var val = parseInt(pp.map(function (q) { return q.s; }).join(''), 10), sc = Math.min.apply(null, pp.map(function (q) { return q.score; })), mg = Math.min.apply(null, pp.map(function (q) { return q.margin; }));
             var unsure = sc < 0.72 || mg < 0.05; glyphs++; if (unsure) low++;
             var alt = pp.length === 1 && /\d/.test(pp[0].s2 || '') && mg < 0.08 ? +pp[0].s2 : null;
-            notes.push({ s: i + 1, x: (pp[0].a + pp[pp.length - 1].b) / 2, fret: val, alt: alt, ghost: cur.ghost, harm: cur.harm, unsure: unsure, maybe1: pp.length === 1 && !!pp[0].maybe1, oneSided: pp.length === 1 && !!pp[0].oneSided });
+            notes.push({ s: i + 1, x: (pp[0].a + pp[pp.length - 1].b) / 2, fret: val, alt: alt, ghost: cur.ghost, harm: cur.harm, unsure: unsure, maybe1: pp.length === 1 && !!pp[0].maybe1, oneSided: pp.length === 1 && !!pp[0].oneSided, capDot: !!pp[pp.length - 1].capDot });
           });
         } else if (cur.dead) { glyphs++; if (cur.unsure) low++; notes.push({ s: i + 1, x: (cur.a + cur.b) / 2, dead: true, fret: 0, unsure: cur.unsure }); }
         cur = null;
@@ -5622,7 +5625,21 @@ var LocalTab = (function () {
             // (still too tall, but a rhythm slash's stem starts up inside the staff right here: a slash, not a clef)
             else if (!OFF.colhstem && b5 - t5 <= sp * 3.6) { if (opt.dbgRests && opt.dbgRestX) { var sts = []; for (xx5 = a5 - 6; xx5 <= x2 + 6; xx5++) sts.push(stemTop[xx5] < 1e8 ? Math.round(stemTop[xx5]) : '-'); opt.dbgRests.push(['colhst', a5, x2, sts.join(','), Math.round(lineY(5, a5) - sp * 0.6)]); } var hasSt = false; for (xx5 = a5; xx5 <= x2 && !hasSt; xx5++) if (stemTop[xx5] < lineY(5, xx5) - sp * 0.6 && stemTop[xx5] > lineY(0, xx5)) hasSt = true; if (hasSt) { top5 = Math.max(t5, stemTop[a5] < 1e8 ? t5 : t5); bot5 = b5; if (bot5 - top5 > sp * 3.0) top5 = bot5 - Math.floor(sp * 3.0); } }
           }
-          if (bot5 - top5 >= sp * 0.9 && bot5 - top5 <= sp * 3.0) out.push({ x: (a5 + x2) / 2, h: (bot5 - top5) / sp, a: a5, b: x2 }); // taller than any rest: the TAB clef
+          // (thick lines: a column of dots — the dots after a chord, a repeat sign's — sits in the spaces and never
+          // crosses a line; a rest is one stroke running over the lines)
+          var dotsCol = false;
+          if (t >= 5 && !OFF.restdots && bot5 - top5 >= sp * 0.9 && bot5 - top5 <= sp * 3.0) {
+            var cross9 = 0, segs9 = [], inS9 = false, segA9 = -1;
+            for (y2 = Math.round(top5); y2 <= Math.round(bot5) + 1; y2++) {
+              var onL9 = false; for (var l9 = 0; l9 < 6; l9++) if (Math.abs(y2 - lineY(l9, (a5 + x2) >> 1)) <= tt + 1) onL9 = true;
+              var any9 = false; if (!onL9 && y2 <= bot5) for (xx5 = a5 - 1; xx5 <= x2 + 1; xx5++) if (gdark(xx5, y2)) { any9 = true; break; }
+              if (any9 && !inS9) { inS9 = true; segA9 = y2; } else if (!any9 && inS9) { inS9 = false; segs9.push([segA9, y2 - 1]); }
+            }
+            for (var l8 = 0; l8 < 6; l8++) { var ly8 = Math.round(lineY(l8, (a5 + x2) >> 1)); if (ly8 <= top5 || ly8 >= bot5) continue; var up8 = false, dn8 = false; for (xx5 = a5 - 1; xx5 <= x2 + 1; xx5++) { if (gdark(xx5, ly8 - tt - 2)) up8 = true; if (gdark(xx5, ly8 + tt + 2)) dn8 = true; } if (up8 && dn8) cross9++; }
+            dotsCol = cross9 === 0 && segs9.length >= 2 && segs9.every(function (g) { return g[1] - g[0] + 1 <= sp * 0.55; }) && x2 - a5 + 1 <= sp * 0.6;
+            if (opt.dbgRests) opt.dbgRests.push(['dotscol', a5, x2, cross9, JSON.stringify(segs9), dotsCol]);
+          }
+          if (bot5 - top5 >= sp * 0.9 && bot5 - top5 <= sp * 3.0) out.push({ x: (a5 + x2) / 2, h: (bot5 - top5) / sp, a: a5, b: x2, dots: dotsCol }); // taller than any rest: the TAB clef
         }
       }
       // half / whole rests: a small solid block standing on a line (half) or hanging from it (whole) — too flat for
@@ -5670,7 +5687,7 @@ var LocalTab = (function () {
       out.sort(function (p2, q2) { return p2.x - q2.x; });
       // one rest can fall apart into two blobs (the zigzag of a quarter rest): join close neighbours
       var mg = [];
-      out.forEach(function (r) { var l = mg[mg.length - 1]; if (l && r.x - l.x < sp * 0.9 && !r.block && !l.block) { l.x = (l.x + r.x) / 2; l.h = Math.max(l.h, r.h); l.b = r.b; } else if (l && r.x - l.x < sp * 0.9) { if (r.block && !l.block) { mg[mg.length - 1] = { x: r.x, h: r.h, a: r.a, b: r.b, units: r.units, block: true }; } } else mg.push(r.block ? { x: r.x, h: r.h, a: r.a, b: r.b, units: r.units, block: true } : { x: r.x, h: r.h, a: r.a, b: r.b }); });
+      out.forEach(function (r) { var l = mg[mg.length - 1]; if (l && r.x - l.x < sp * 0.9 && !r.block && !l.block) { l.x = (l.x + r.x) / 2; l.h = Math.max(l.h, r.h); l.b = r.b; l.dots = l.dots && r.dots; } else if (l && r.x - l.x < sp * 0.9) { if (r.block && !l.block) { mg[mg.length - 1] = { x: r.x, h: r.h, a: r.a, b: r.b, units: r.units, block: true }; } } else mg.push(r.block ? { x: r.x, h: r.h, a: r.a, b: r.b, units: r.units, block: true } : { x: r.x, h: r.h, a: r.a, b: r.b, dots: r.dots }); });
       if (opt.dbgRests) opt.dbgRests.push(mg.map(function (r) { return [Math.round(r.x), +r.h.toFixed(2)]; }), out.map(function (r) { return [Math.round(r.x), +r.h.toFixed(2)]; }));
       // which rest it is, from its shape (quarter zigzag, 8th/16th hooks), and a dot after it
       if (!OFF.restshape && TPL_R && TPL_R.length) mg.forEach(function (r) { if (!r.block) restShape(r); });
@@ -6033,7 +6050,11 @@ var LocalTab = (function () {
     function effLen(sm) { if (sm.up || sm.inTab || OFF.efflen) return sm.len; var yb = lineY(5, Math.round(sm.x)) + sp * 0.3; return sm.y1 - Math.max(sm.y0, yb); }
     function durOf(b, medDn, medUp) {
       var sm = b.stem, bm = sm.up ? beamsUp(sm) : beamsAt(sm), med = sm.up ? medUp : medDn;
-      if (sm.inTab && !bm.beams) return bm.dot ? null : null; // (a plain stem inside the staff does not tell a quarter from a half)
+      if (sm.inTab && !bm.beams) {
+        // (thick-line tabs: a number carrying its dot on a plain stem in the staff is a dotted quarter)
+        if (t >= 5 && !OFF.intabdot && b.n && b.n.length && inTabDotted(b)) return 1.5;
+        return null; // (a plain stem inside the staff does not tell a quarter from a half)
+      }
       var d = bm.beams ? 1 / Math.pow(2, bm.beams) : (effLen(sm) < med * 0.65 ? 2 : 1);
       // (thick-line tabs set the dot right beside the number, up in the space above its line)
       if (!bm.dot && t >= 5 && !OFF.numdot && !sm.up && !sm.inTab && b.n && b.n.length) {
@@ -6043,6 +6064,7 @@ var LocalTab = (function () {
       }
       return bm.dot ? d * 1.5 : d;
     }
+    function inTabDotted(b) { var nD = 0; b.n.forEach(function (n) { if (nD < 2 && (n.capDot || numDot(n.x != null ? n.x : b.x, n.s - 1))) nD++; }); return nD >= Math.min(2, b.n.length); }
     function numDot(xc, li) {
       var ly = lineY(li, Math.round(xc)), vis = {}, lm = 2 * tt + 3;
       // (a line pixel: its dark run crosses a staff line's own rows — a dot just clear of the line is not one)
@@ -6166,6 +6188,8 @@ var LocalTab = (function () {
         var notBot = st.notTop != null && st.notSp > 0 ? st.notTop + st.notSp * 4 : null;
         if (b.stem && b.stem.up && su === 2 && b.stem.y0 < lineY(0, Math.round(b.stem.x)) - sp * (OFF.notupk || 0.3) && !(!OFF.notupfar && notBot != null && b.stem.y0 > notBot + st.notSp * 2.5 && b.stem.y0 >= lineY(0, Math.round(b.stem.x)) - sp * (OFF.notupfarK || 3.0))) b.stem = null;
         if (!b.stem && !OFF.downin) b.stem = stemDownInAt(b);
+        // (thick-line tabs: a short stroke up from the number — a tie's end — gives way to a flagged stem down in the staff)
+        else if (b.stem && b.stem.up && t >= 5 && !OFF.intabflag && b.stem.len < sp * 1.6 && b.n && b.n.length) { var din9 = stemDownInAt(b); if (din9) { var bk9 = beamsAt(din9); if (opt.dbgRests) opt.dbgRests.push(['intabflag', Math.round(b.x), bk9.beams, bk9.dot]); if (bk9.beams) b.stem = din9; } }
         if (b.stem && !b.stem.inTab && !b.stem.tt) (b.stem.up ? stemLensUp : stemLens).push(effLen(b.stem));
         if (b.stem && (b.stem.inTab || b.stem.tt)) nInTab++; // (a stem taken from above a thick beam starts inside the staff too)
       });
@@ -6180,6 +6204,7 @@ var LocalTab = (function () {
       var rpt = !inBar.length && inRests.length >= 1 && inRests.length <= 3 && (OFF.rptblk || !inRests.some(function (r) { return r.block; })) && rpB - rpA + 1 >= sp * 0.9 && rpB - rpA < sp * 2.2 && Math.abs((rpA + rpB) / 2 - (L0 + R0) / 2) < (R0 - L0) * 0.2;
       if (opt.dbgRests) opt.dbgRests.push(['bar', Math.round(L0), Math.round(R0), inRests.map(function (r) { return Math.round(r.x); }), rpt]);
       if (!rpt) inRests.forEach(function (r) {
+        if (r.dots) { if (opt.dbgRests) opt.dbgRests.push(['restdots', Math.round(r.x)]); return; } // (a column of dots — they count only as a % sign's)
         // rhythm slash: a slanted stroke in the middle of the staff with a stem running down out of it — strum the
         // previous chord again in that rhythm (a note's stem starts under the staff, a slash's starts inside it)
         var sx = OFF.slash ? -1 : slashStem(r);
@@ -6195,7 +6220,7 @@ var LocalTab = (function () {
     // stems ending inside the staff are this staff's style only when they are most of its stems
     if (nInTab && (nInTab < (UP ? 2 : 3) || nInTab < (stemLens.length + (UP && !OFF.downinup ? 0 : stemLensUp.length)) * (OFF.downinK || 1))) { outBars.forEach(function (bar) { bar.beats.forEach(function (b) {
       // (thick-line tabs: a stem drawn in the staff that carries a beam, flag or dot is rhythm all the same)
-      if (b.stem && b.stem.inTab && t >= 5 && !OFF.downinkeep && !b.slash && b.n && b.n.length) { var bk = beamsAt(b.stem); if (bk.beams || bk.dot) return; }
+      if (b.stem && b.stem.inTab && t >= 5 && !OFF.downinkeep && !b.slash && b.n && b.n.length) { var bk = beamsAt(b.stem); if (bk.beams || bk.dot || (!OFF.intabdot && inTabDotted(b))) return; }
       if (b.stem && b.stem.inTab) b.stem = null; }); }); nInTab = 0; }
     stemLens.sort(function (a2, b2) { return a2 - b2; }); stemLensUp.sort(function (a2, b2) { return a2 - b2; });
     var medStem = stemLens.length ? stemLens[stemLens.length >> 1] : 0, medUp = stemLensUp.length ? stemLensUp[stemLensUp.length >> 1] : 0;
@@ -6679,6 +6704,12 @@ var LocalTab = (function () {
           })(0, [], need);
           if (bestE2) { cand.forEach(function (j, m) { q[j] += bestE2[m] / 2; }); sum = q.reduce(function (a2, v) { return a2 + v; }, 0); }
         }
+      }
+      // (thick-line tabs: a dotted note on a plain stem in a bar short by just half its length again is a dotted
+      // half — the tab draws its stem like a quarter's)
+      if (!OFF.dothalf && t >= 5 && q.every(function (v) { return v; }) && Math.abs(len - sum - 1.5) < 0.01) {
+        var dh = []; bar.beats.forEach(function (b, j) { if (!b.rest && !b.slash && b.stem && q[j] === 1.5 && !(b.stem.up ? beamsUp(b.stem) : beamsAt(b.stem)).beams) dh.push(j); });
+        if (dh.length === 1) { q[dh[0]] = 3; sum = len; }
       }
       // every beat has its length but the bar is still short, with a long empty stretch after the last beat
       // (a let-ring, a scrape squiggle): the last beat holds to the bar line
