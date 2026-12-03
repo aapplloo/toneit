@@ -5411,13 +5411,19 @@ var LocalTab = (function () {
       // the height test above
       if (!OFF.restblk) for (var lb = 1; lb <= 4; lb++) {
         var runA = -1, hs = [], side = 0;
+        // (thick lines: where the line stands alone, measure its real top and bottom edges relative to the fitted row)
+        var bandS = null;
+        if (t >= 5 && !OFF.blkband) { bandS = []; for (var xs9 = X0; xs9 <= X1; xs9 += 6) { var ly9 = Math.round(lineY(lb, xs9)); if (!dark(xs9, ly9)) continue; var u9 = ly9, d9 = ly9; while (u9 > ly9 - t - 3 && dark(xs9, u9 - 1)) u9--; while (d9 < ly9 + t + 3 && dark(xs9, d9 + 1)) d9++; if (d9 - u9 + 1 <= t + 1) bandS.push([xs9, u9 - ly9, d9 - ly9]); } if (bandS.length < 5) bandS = null; }
+        var bandAt = function (xq) { var best9 = null, bd9 = 1e9; for (var k9 = 0; k9 < bandS.length; k9++) { var dd9 = Math.abs(bandS[k9][0] - xq); if (dd9 < bd9) { bd9 = dd9; best9 = bandS[k9]; } } return best9; };
         for (x2 = Math.max(X0, Math.round(startX + sp * 0.4)); x2 <= X1 + 1; x2++) {
           var hh = 0, sd = 0;
           if (x2 <= X1 && !barCol[x2]) {
             var lyb = lineY(lb, x2), upN = 0, dnN = 0, yy3;
-            for (yy3 = Math.round(lyb - tt - 1); yy3 >= lyb - sp * 0.75; yy3--) { if (dark(x2, yy3)) upN++; else break; }
-            for (yy3 = Math.round(lyb + tt + 1); yy3 <= lyb + sp * 0.75; yy3++) { if (dark(x2, yy3)) dnN++; else break; }
-            var minB = sp * (t >= 5 && OFF.blkthickon ? 0.17 : 0.22); // (a thick line's fitted row sits at its top edge: the part counted above it comes out short)
+            var uTop = Math.round(lyb - tt - 1), dBot = Math.round(lyb + tt + 1);
+            if (bandS) { var bq = bandAt(x2); uTop = Math.round(lyb) + bq[1] - 1; dBot = Math.round(lyb) + bq[2] + 1; }
+            for (yy3 = uTop; yy3 >= lyb - sp * 0.75; yy3--) { if (dark(x2, yy3)) upN++; else break; }
+            for (yy3 = dBot; yy3 <= lyb + sp * 0.75; yy3++) { if (dark(x2, yy3)) dnN++; else break; }
+            var minB = sp * (bandS ? (OFF.blkbandmin || 0.33) : t >= 5 && OFF.blkthickon ? 0.17 : 0.22); // (a thick line's fitted row sits at its top edge: the part counted above it comes out short)
             if (upN >= minB && upN <= sp * 0.6 && dnN < sp * 0.1) { hh = upN; sd = 1; } else if (dnN >= minB && dnN <= sp * 0.6 && upN < sp * 0.1) { hh = dnN; sd = -1; }
           }
           if (hh && (runA < 0 || sd === side)) { if (runA < 0) { runA = x2; hs = []; side = sd; } hs.push(hh); continue; }
